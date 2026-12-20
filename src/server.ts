@@ -1,9 +1,12 @@
 import { createApp } from './app';
-import { loadEnv } from './config/env';
+import { loadEnv, parseTrustProxy } from './config/env';
 import { prisma } from './lib/prisma';
 import { createUserRepository } from './repositories/user.repository';
+import { createPublicWidgetRepository } from './repositories/publicWidget.repository';
+import { createSubmissionRepository } from './repositories/submission.repository';
 import { createWidgetRepository } from './repositories/widget.repository';
 import { createAuthService } from './services/auth.service';
+import { createSubmissionService } from './services/submission.service';
 import { createWidgetService } from './services/widget.service';
 
 const env = loadEnv();
@@ -26,6 +29,9 @@ const app = createApp({
   },
   auth,
   widgets,
+  publicWidgets: createPublicWidgetRepository(prisma),
+  submissions: createSubmissionService({ submissions: createSubmissionRepository(prisma) }),
+  trustProxy: parseTrustProxy(env.TRUST_PROXY),
 });
 
 const server = app.listen(env.PORT, () => {

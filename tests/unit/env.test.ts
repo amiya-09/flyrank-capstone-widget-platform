@@ -1,4 +1,4 @@
-import { loadEnv } from '../../src/config/env';
+import { loadEnv, parseTrustProxy } from '../../src/config/env';
 
 const valid = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
@@ -30,5 +30,21 @@ describe('loadEnv', () => {
 
     expect(message).toMatch(/JWT_SECRET must be at least 32 characters/);
     expect(message).not.toContain(shortSecret);
+  });
+});
+
+describe('parseTrustProxy', () => {
+  it.each([
+    ['false', false],
+    ['true', true],
+    ['1', 1],
+    ['2', 2],
+    ['loopback', 'loopback'],
+  ])('turns TRUST_PROXY=%s into %p for Express', (input, expected) => {
+    expect(parseTrustProxy(input)).toBe(expected);
+  });
+
+  it('defaults to not trusting any proxy', () => {
+    expect(loadEnv(valid).TRUST_PROXY).toBe('false');
   });
 });

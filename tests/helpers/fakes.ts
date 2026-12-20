@@ -1,4 +1,6 @@
+import type { PublicWidgetRepository } from '../../src/repositories/publicWidget.repository';
 import type { AuthService } from '../../src/services/auth.service';
+import type { SubmissionService } from '../../src/services/submission.service';
 import type { WidgetService } from '../../src/services/widget.service';
 
 // For unit tests that never reach an auth route: any call means the test is wrong.
@@ -20,4 +22,12 @@ export const unusedWidgets: WidgetService = {
   update: notExpected,
   remove: notExpected,
   embed: notExpected,
+};
+
+export const unusedPublicWidgets: PublicWidgetRepository = {
+  findActiveById: () => Promise.reject(new Error('public widgets not expected in this test')),
+};
+
+export const unusedSubmissions: SubmissionService = {
+  submit: () => Promise.reject(new Error('submissions not expected in this test')),
 };

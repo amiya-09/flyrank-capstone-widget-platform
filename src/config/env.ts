@@ -9,6 +9,12 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  // Signs owner login tokens. Anyone who knows it can forge a login, so it must be long and secret.
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  // How long a login token stays valid, in seconds (default 1 hour).
+  JWT_EXPIRES_IN_SECONDS: z.coerce.number().int().positive().default(3600),
+  // bcrypt work factor: each +1 doubles the time to hash (and to brute-force) a password.
+  BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
 });
 
 export type Env = z.infer<typeof envSchema>;

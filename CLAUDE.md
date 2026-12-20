@@ -71,11 +71,14 @@ Admin and public routes live in **separate folders** (`src/routes/admin/`, `src/
 docker compose up --build   # whole system: Postgres + API on :3000
 docker compose up -d db     # only Postgres, for local development
 npm run dev                 # API with auto-restart (needs .env, see .env.example)
-npm test                    # Jest
+npm test                    # Jest: unit + integration (needs Postgres and TEST_DATABASE_URL)
+npx jest --selectProjects unit   # only the tests that need no database
 npm run typecheck           # strict TypeScript check (src + tests)
 npm run build               # compile to dist/
 npm run db:migrate          # apply migrations (prisma migrate deploy)
 npm run db:migrate:dev      # create a new migration after a schema change
 ```
 
-`createApp()` in `src/app.ts` builds the app without listening; tests use it with supertest. API errors use the shape `{ "error": { "code": "...", "message": "..." } }`.
+`createApp()` in `src/app.ts` builds the app without listening; tests use it with supertest. Integration tests use `tests/helpers/testApp.ts` (real app on the test database) and call `resetDatabase()` before each test. The test database name must end in `_test`.
+
+Auth: routes that need a login put `requireAuth(auth)` in front and read the owner with `getOwnerId(req)`. API errors use the shape `{ "error": { "code": "...", "message": "..." } }`.

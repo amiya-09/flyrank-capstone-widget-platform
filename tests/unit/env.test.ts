@@ -1,0 +1,34 @@
+import { loadEnv } from '../../src/config/env';
+
+const valid = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+  JWT_SECRET: 'x'.repeat(32),
+};
+
+describe('loadEnv', () => {
+  it('applies defaults for optional settings', () => {
+    const env = loadEnv(valid);
+
+    expect(env.PORT).toBe(3000);
+    expect(env.NODE_ENV).toBe('development');
+    expect(env.JWT_EXPIRES_IN_SECONDS).toBe(3600);
+    expect(env.BCRYPT_ROUNDS).toBe(12);
+  });
+
+  it('refuses to start without DATABASE_URL, without printing values', () => {
+    expect(() => loadEnv({ JWT_SECRET: valid.JWT_SECRET })).toThrow(/DATABASE_URL/);
+  });
+
+  it('refuses a JWT_SECRET shorter than 32 characters, without printing it', () => {
+    const shortSecret = 'too-short-secret';
+    let message = '';
+    try {
+      loadEnv({ ...valid, JWT_SECRET: shortSecret });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+
+    expect(message).toMatch(/JWT_SECRET must be at least 32 characters/);
+    expect(message).not.toContain(shortSecret);
+  });
+});

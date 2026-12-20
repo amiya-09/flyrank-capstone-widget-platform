@@ -195,8 +195,80 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
 ## Abuse protection
 
-- [ ] Rate limiting per IP and/or per widget returns 429 under a burst, and the API keeps serving legitimate traffic.
-- [ ] At least one spam-prevention technique (honeypot field, token, or heuristic) demonstrably blocks a spam submission.
+- [x] Rate limiting per IP and/or per widget returns 429 under a burst, and the API keeps serving legitimate traffic.
+
+  Tests (`tests/integration/abuse.test.ts`, limits lowered to 3 per IP and 5 per widget so the burst is quick):
+
+  ```
+  rate limit per visitor IP
+    ✓ lets 3 through, then answers 429 with Retry-After and stores nothing more
+    ✓ the 429 carries CORS headers, so the widget on the page can read it and show a message
+    ✓ keeps serving everyone else while one IP is blocked
+    ✓ counts bad requests too, so junk can not be sent without limit
+    ✓ counts sends to unknown widgets too (the limit runs before the database lookup)
+    ✓ does not count the browser preflight (OPTIONS)
+    ✓ does not rate limit owner routes
+  rate limit per widget
+    ✓ stops a flood spread over many IPs at 5 per minute, without blocking other widgets
+  ```
+
+  These tests fail if the protection is removed: without the per-IP limiter 6 failed, without the per-widget limiter 1 failed.
+
+  curl against the running server with the default limit (10 per IP per minute):
+
+  ```
+  $ for i in $(seq 1 12); do curl -s -o /dev/null -w '%{http_code} ' -X POST localhost:3000/submissions/62cf5028-5937-4c2e-91f1-dd8e0067ef40 \
+      -H 'Content-Type: application/json' -d '{"data":{"email":"visitor'$i'@example.com"}}'; done
+  201 201 201 201 201 201 201 201 201 201 429 429
+
+  $ curl -i -X POST localhost:3000/submissions/62cf5028-5937-4c2e-91f1-dd8e0067ef40 -H 'Content-Type: application/json' -d '{"data":{"email":"visitor@example.com"}}'
+  HTTP/1.1 429 Too Many Requests
+  RateLimit: "per-ip"; r=0; t=60
+  RateLimit-Policy: "per-ip"; q=10; w=60; pk=:MTJjYTE3YjQ5YWYy:
+  Retry-After: 60
+  {"error":{"code":"RATE_LIMITED","message":"Too many submissions from your network. Please wait a minute and try again."}}
+
+  # while that IP is blocked, the API keeps serving:
+  $ curl localhost:3000/health
+  {"status":"ok","database":"up"} [200]
+  $ curl localhost:3000/widgets -H "Authorization: Bearer $TOKEN"
+  GET /widgets [200]
+
+  $ psql -c "select count(*) from \"Submission\" where \"widgetId\"='62cf5028-5937-4c2e-91f1-dd8e0067ef40'"
+  10
+  ```
+- [x] At least one spam-prevention technique (honeypot field, token, or heuristic) demonstrably blocks a spam submission.
+
+  ```
+  honeypot
+    ✓ a filled honeypot gets a normal-looking 201 but nothing is stored
+    ✓ looks exactly like a real success: same status, same keys, same CORS header
+    ✓ a bot that also sends bad data still gets 201, so it learns nothing
+    ✓ logs one line with the widget id and none of the submitted data
+    ✓ an empty honeypot (a real visitor) is stored normally, without the hidden field
+    ✓ honeypot sends still count toward the rate limit
+    ✓ an owner can not create a real field with the honeypot name
+  ```
+
+  With the honeypot check removed, 5 of these failed.
+
+  ```
+  $ curl -X POST localhost:3000/submissions/62cf5028-5937-4c2e-91f1-dd8e0067ef40 -H 'Content-Type: application/json' \
+      -d '{"data":{"email":"bot@spam.example","_hp":"http://cheap-pills.example"}}'
+  {"submission":{"id":"c08d0640-376b-40b0-b91f-e2ad87823dc0","createdAt":"2026-12-20T17:19:26.301Z"}} [201]
+  $ curl -X POST localhost:3000/submissions/62cf5028-5937-4c2e-91f1-dd8e0067ef40 -H 'Content-Type: application/json' \
+      -d '{"data":{"email":"real@example.com","_hp":""}}'
+  {"submission":{"id":"d1a09219-d93d-4f35-94c1-ad094a279751","createdAt":"2026-12-20T17:19:26.314Z"}} [201]
+
+  $ psql -c "select data from \"Submission\" where data->>'email' in ('bot@spam.example','real@example.com')"
+  {"email": "real@example.com"}
+  ```
+
+  Server log line:
+
+  ```
+  [spam] honeypot triggered widget=62cf5028-5937-4c2e-91f1-dd8e0067ef40
+  ```
 
 ## Enrichment & safe side effects
 

@@ -79,3 +79,44 @@ I work out the design myself first, in my Notion notes: who the actors are, the 
 **A tooling snag.** `prisma migrate dev` refused to run in my non-interactive terminal. Instead I generated the migration SQL with `prisma migrate diff` against a temporary shadow database, applied it with `prisma migrate deploy`, and ran `migrate diff` again to confirm the schema and migrations match exactly.
 
 **Where AI helped:** writing the middleware, the per-widget validation and the 38 tests. I asked for the "switch the protection off and watch the tests fail" checks again: removing the allowed-list check failed 3 tests, and removing the race handling failed the concurrency test.
+
+## Piece 4: Abuse protection (rate limits and a honeypot)
+
+**What I built:** two rate limits and a honeypot on the public submission endpoint. This is the protection that actually works against scripts. CORS from piece 3 only binds browsers.
+
+**Two limits, because there are two kinds of flood.**
+
+- **Per visitor IP, 10 a minute.** This stops one person or one bot hammering the form.
+- **Per widget, 100 a minute in total.** This stops a flood spread across many IPs from burying one bakery's form. Another widget keeps working.
+
+Over either limit, the visitor gets a 429 with a `Retry-After` header saying how many seconds to wait. Both numbers live in `.env`.
+
+**Where each limit sits in the line of checks matters.**
+
+- **The per-IP limit runs first, before the widget lookup.** A flood from one IP never reaches the database. It also counts sends to widgets that don't exist and sends with bad data, so junk can't be sent without limit.
+- **The per-widget limit runs after the lookup.** If I keyed it on the raw id in the URL, someone could send millions of random ids and fill the server's memory with counters. Keying it after the lookup means only real, switched-on widgets ever get a counter.
+- **The browser's preflight check doesn't count.** Otherwise every real send would cost two.
+
+**The 429 carries CORS headers.** If it didn't, the browser would hide the answer from the widget, and the visitor would just see the form fail. With them, the widget can say "please wait a minute".
+
+**The honeypot.** The widget's form will have a hidden field, `_hp`, that real visitors never see. Bots that fill in every input fill it in too.
+
+- If `_hp` arrives filled in, I answer exactly like a real success: 201, the same shape, a fresh id and time, the same headers. But nothing is stored. Any difference would teach the bot what to change.
+- The answer is the same even if the bot also sent bad data.
+- The server logs one line with the widget id. It never includes the submitted values, because they can hold personal data.
+- Widget field names must start with a letter (a rule from piece 2), so an owner can never create a real field called `_hp` by accident.
+
+**I checked the tests bite.** I removed each protection in turn and re-ran the tests:
+
+- Without the per-IP limit, 6 tests failed.
+- Without the per-widget limit, 1 failed.
+- Without the honeypot, 5 failed.
+
+**Being honest about the limits.**
+
+- The counters live in the server's memory. They reset on a restart, and two servers would each count separately. Production would use a shared store like Redis.
+- The honeypot only catches simple bots. A bot that runs a real browser can leave the hidden field empty, but it still runs into the rate limits.
+
+Both are written down in the README.
+
+**Where AI helped:** writing the middleware and the 15 tests. I decided where each limiter sits in the line of checks, and I asked for the "remove it and watch the tests fail" checks again.

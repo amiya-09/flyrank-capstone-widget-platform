@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, and the public submission endpoint (CORS, validation, duplicate-send protection). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), and abuse protection (rate limits and a honeypot). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -123,19 +123,29 @@ No login. Open to the whole internet, protected by the checks below.
 
 Checks, in order:
 
-1. Widget exists and is switched on, otherwise 404 `WIDGET_NOT_FOUND`.
-2. The `Origin` header is on the widget's `allowedOrigins` (or the list is empty), otherwise 403 `ORIGIN_NOT_ALLOWED`. Requests without an `Origin` header (not a browser) are allowed; rate limits and spam checks deal with those.
-3. Body is `application/json` (415 otherwise), valid JSON (400 `MALFORMED_JSON`) and at most 10 KB (413 `PAYLOAD_TOO_LARGE`).
-4. `data` matches this widget's fields: required fields present, emails look like emails, phone numbers look like phone numbers, nothing over `maxLength`, no unknown fields. Otherwise 400 `VALIDATION_ERROR` with `details`.
-5. Optional `Idempotency-Key` header (8 to 100 characters of letters, numbers, `-_:.`). Sending the same key and data again returns the first submission with `Idempotent-Replayed: true` and stores nothing new. The same key with different data gives 422 `IDEMPOTENCY_KEY_REUSED`. A badly formed key gives 400 `INVALID_IDEMPOTENCY_KEY`.
+1. At most 10 submissions per minute from one visitor IP (`RATE_LIMIT_PER_IP_PER_MINUTE`), otherwise 429 `RATE_LIMITED` with `Retry-After`. This runs before any database work. Preflights don't count.
+2. Widget exists and is switched on, otherwise 404 `WIDGET_NOT_FOUND`.
+3. The `Origin` header is on the widget's `allowedOrigins` (or the list is empty), otherwise 403 `ORIGIN_NOT_ALLOWED`. Requests without an `Origin` header (not a browser) are allowed; rate limits and spam checks deal with those.
+4. At most 100 submissions per minute to one widget from everyone together (`RATE_LIMIT_PER_WIDGET_PER_MINUTE`), otherwise 429 `RATE_LIMITED`.
+5. Body is `application/json` (415 otherwise), valid JSON (400 `MALFORMED_JSON`) and at most 10 KB (413 `PAYLOAD_TOO_LARGE`).
+6. Honeypot: the widget's form has a hidden field `_hp` that real visitors never see. If it arrives filled in, the answer is a normal-looking 201 but nothing is stored, and the server logs `[spam] honeypot triggered widget=<id>` (no visitor data). An empty `_hp` is removed before validation.
+7. `data` matches this widget's fields: required fields present, emails look like emails, phone numbers look like phone numbers, nothing over `maxLength`, no unknown fields. Otherwise 400 `VALIDATION_ERROR` with `details`.
+8. Optional `Idempotency-Key` header (8 to 100 characters of letters, numbers, `-_:.`). Sending the same key and data again returns the first submission with `Idempotent-Replayed: true` and stores nothing new. The same key with different data gives 422 `IDEMPOTENCY_KEY_REUSED`. A badly formed key gives 400 `INVALID_IDEMPOTENCY_KEY`.
 
-The visitor's IP is stored with the submission. By default `X-Forwarded-For` is ignored, so it can't be faked; set `TRUST_PROXY=1` only when the API runs behind one real proxy.
+The visitor's IP is stored with the submission and is what the per-IP limit counts. By default `X-Forwarded-For` is ignored, so it can't be faked; set `TRUST_PROXY=1` only when the API runs behind one real proxy.
+
+Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429 carries CORS headers so the widget can read it and show a message.
 
 ### System
 
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/health` | 200 `{"status":"ok","database":"up"}`, or 503 if the database is down. |
+
+## Known limitations
+
+- **Rate limit counters live in memory.** They reset when the API restarts, and two API servers would each keep their own count. That's fine for one server; with several, the limiter would use a shared store such as Redis.
+- **The honeypot only stops simple bots.** A bot that renders the page like a browser can leave the hidden field empty. Rate limits still cap it; a stronger option would be a signed, time-stamped form token.
 
 ## Project layout
 

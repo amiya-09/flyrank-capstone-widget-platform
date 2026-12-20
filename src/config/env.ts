@@ -16,6 +16,9 @@ const envSchema = z.object({
   // the header to pretend to be a different IP and slip past rate limits.
   // Accepts false, true, a number of proxy hops (e.g. 1), or Express values like "loopback".
   TRUST_PROXY: z.string().default('false'),
+  // Public submission limits, per minute. Over the limit the visitor gets 429 with Retry-After.
+  RATE_LIMIT_PER_IP_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  RATE_LIMIT_PER_WIDGET_PER_MINUTE: z.coerce.number().int().positive().default(100),
   // Signs owner login tokens. Anyone who knows it can forge a login, so it must be long and secret.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   // How long a login token stays valid, in seconds (default 1 hour).

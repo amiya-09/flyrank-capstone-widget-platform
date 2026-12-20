@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { createApp } from '../../src/app';
 import { prisma } from '../../src/lib/prisma';
+import type { RateLimitSettings } from '../../src/middleware/rateLimits';
 import { createPublicWidgetRepository } from '../../src/repositories/publicWidget.repository';
 import { createSubmissionRepository } from '../../src/repositories/submission.repository';
 import { createUserRepository } from '../../src/repositories/user.repository';
@@ -15,7 +16,10 @@ export const TEST_JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long'
 
 // The real app wired to the test database. bcrypt uses 4 rounds so tests stay fast;
 // production uses 12 (BCRYPT_ROUNDS).
-export function buildTestApp(options: { trustProxy?: boolean | number | string } = {}): {
+// Rate limits are high by default so ordinary tests never hit them; the rate-limit tests pass low ones.
+export function buildTestApp(
+  options: { trustProxy?: boolean | number | string; rateLimits?: RateLimitSettings } = {},
+): {
   app: Express;
   auth: AuthService;
 } {
@@ -37,6 +41,7 @@ export function buildTestApp(options: { trustProxy?: boolean | number | string }
     widgets,
     publicWidgets: createPublicWidgetRepository(prisma),
     submissions: createSubmissionService({ submissions: createSubmissionRepository(prisma) }),
+    rateLimits: options.rateLimits ?? { perIpPerMinute: 1000, perWidgetPerMinute: 1000 },
     trustProxy: options.trustProxy ?? false,
   });
   return { app, auth };

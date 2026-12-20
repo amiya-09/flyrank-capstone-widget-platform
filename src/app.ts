@@ -1,6 +1,7 @@
 import express, { type Express } from 'express';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
+import type { RateLimitSettings } from './middleware/rateLimits';
 import type { PublicWidgetRepository } from './repositories/publicWidget.repository';
 import { adminRouter } from './routes/admin';
 import { healthRouter } from './routes/health.routes';
@@ -15,6 +16,8 @@ export interface AppDependencies {
   widgets: WidgetService;
   publicWidgets: PublicWidgetRepository;
   submissions: SubmissionService;
+  // Public submission limits (RATE_LIMIT_* in .env.example). Defaults: 10 per IP and 100 per widget, per minute.
+  rateLimits?: RateLimitSettings;
   // Express "trust proxy" setting (see TRUST_PROXY in .env.example). Default: don't trust.
   trustProxy?: boolean | number | string;
 }
@@ -30,7 +33,13 @@ export function createApp(deps: AppDependencies): Express {
 
   // Public routes come before the shared JSON parser: they run their CORS checks first
   // and then read the body themselves (10 KB limit).
-  app.use(publicRouter({ publicWidgets: deps.publicWidgets, submissions: deps.submissions }));
+  app.use(
+    publicRouter({
+      publicWidgets: deps.publicWidgets,
+      submissions: deps.submissions,
+      rateLimits: deps.rateLimits ?? { perIpPerMinute: 10, perWidgetPerMinute: 100 },
+    }),
+  );
 
   // Small limit on purpose: owner requests are small JSON documents, not files.
   app.use(express.json({ limit: '10kb' }));

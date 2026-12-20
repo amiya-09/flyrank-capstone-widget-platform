@@ -67,4 +67,15 @@ Admin and public routes live in **separate folders** (`src/routes/admin/`, `src/
 
 ## Commands
 
-Filled in as the scripts are added.
+```bash
+docker compose up --build   # whole system: Postgres + API on :3000
+docker compose up -d db     # only Postgres, for local development
+npm run dev                 # API with auto-restart (needs .env, see .env.example)
+npm test                    # Jest
+npm run typecheck           # strict TypeScript check (src + tests)
+npm run build               # compile to dist/
+npm run db:migrate          # apply migrations (prisma migrate deploy)
+npm run db:migrate:dev      # create a new migration after a schema change
+```
+
+`createApp()` in `src/app.ts` builds the app without listening; tests use it with supertest. API errors use the shape `{ "error": { "code": "...", "message": "..." } }`.

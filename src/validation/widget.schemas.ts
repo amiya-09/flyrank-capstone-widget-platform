@@ -50,6 +50,29 @@ const displayOptionsWithDefaults = z
   .strict()
   .prefault({});
 
+// An origin is scheme + host (+ port), e.g. "https://sweetcrumbs.com". It's what browsers send
+// in the Origin header. Input is normalised: "https://SweetCrumbs.com/" becomes "https://sweetcrumbs.com".
+const origin = z
+  .string()
+  .trim()
+  .transform((value, ctx) => {
+    try {
+      const url = new URL(value);
+      const isWebsite = url.protocol === 'http:' || url.protocol === 'https:';
+      const isBareOrigin = url.pathname === '/' && !url.search && !url.hash && !url.username;
+      if (isWebsite && isBareOrigin) return url.origin;
+    } catch {
+      // fall through to the error below
+    }
+    ctx.addIssue({ code: 'custom', message: 'Use a website origin like https://sweetcrumbs.com (no path)' });
+    return z.NEVER;
+  });
+
+const allowedOrigins = z
+  .array(origin)
+  .max(20, 'At most 20 allowed origins')
+  .transform((list) => [...new Set(list)]);
+
 const title = z.string().trim().min(1, 'Title is required').max(120);
 const description = z.string().trim().max(500).nullable();
 const buttonText = z.string().trim().min(1, 'Button text is required').max(40);
@@ -65,6 +88,8 @@ export const createWidgetSchema = z
     fields: fieldsSchema,
     displayOptions: displayOptionsWithDefaults,
     isActive: z.boolean().default(true),
+    // Empty (the default) means any website may send submissions.
+    allowedOrigins: allowedOrigins.default([]),
   })
   .strict();
 
@@ -85,6 +110,7 @@ export const updateWidgetSchema = z
       .strict()
       .optional(),
     isActive: z.boolean().optional(),
+    allowedOrigins: allowedOrigins.optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, 'Send at least one field to change');

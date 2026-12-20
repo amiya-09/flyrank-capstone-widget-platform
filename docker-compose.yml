@@ -19,6 +19,7 @@ services:
     build: .
     environment:
       PORT: 3000
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
       DATABASE_URL: postgresql://${POSTGRES_USER:-widget}:${POSTGRES_PASSWORD:-widget_dev_password}@db:5432/${POSTGRES_DB:-widget_platform}
       # No default on purpose: the secret must come from .env, never from a committed file.
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy .env.example to .env)}

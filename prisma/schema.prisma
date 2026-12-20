@@ -16,26 +16,37 @@ model User {
   widgets      Widget[]
 }
 
-model Widget {
-  id          String   @id @default(uuid())
-  ownerId     String
-  owner       User     @relation(fields: [ownerId], references: [id])
-  type        String
-  title       String
-  description String?
-  fields      Json
-  buttonText  String
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  submissions Submission[]
+enum WidgetType {
+  signup_form
+  cta
+  popover
+}
 
-  @@index([ownerId])
+model Widget {
+  id             String       @id @default(uuid())
+  ownerId        String
+  owner          User         @relation(fields: [ownerId], references: [id])
+  type           WidgetType
+  title          String
+  description    String?
+  fields         Json
+  buttonText     String
+  displayOptions Json         @default("{}")
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  // Changes on every edit; the cached public config (piece 7) uses it to know when it is stale.
+  updatedAt      DateTime     @default(now()) @updatedAt
+  submissions    Submission[]
+
+  // "My widgets, newest first" is the most common owner query.
+  @@index([ownerId, createdAt])
 }
 
 model Submission {
   id          String   @id @default(uuid())
   widgetId    String
-  widget      Widget   @relation(fields: [widgetId], references: [id])
+  // Deleting a widget deletes its submissions too (the owner's own data, the owner's choice).
+  widget      Widget   @relation(fields: [widgetId], references: [id], onDelete: Cascade)
   data        Json
   ipAddress   String
   country     String?

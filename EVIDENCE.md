@@ -272,8 +272,85 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
 ## Enrichment & safe side effects
 
-- [ ] IP→geo enrichment uses a provider fallback chain: provider A down → provider B answers → submission enriched.
-- [ ] All providers down → submission still succeeds (without geo). Degrade, never fail.
+- [x] IP→geo enrichment uses a provider fallback chain: provider A down → provider B answers → submission enriched.
+
+  Provider A is ip-api.com, provider B is ipapi.co. Tests use two fake providers (no network): one that answers and one that can be switched "down" or "hang".
+
+  Integration tests through `POST /submissions/:widgetId` (`tests/integration/geo.test.ts`):
+
+  ```
+  geo enrichment on a real submission
+    ✓ provider A answers -> the submission is enriched by A
+    ✓ provider A down -> provider B answers -> the submission is enriched by B
+    ✓ provider A too slow -> provider B answers
+    ✓ a repeat with the same Idempotency-Key does not look the IP up again
+    ✓ honeypot hits and invalid submissions never cost a geo lookup
+    ✓ a local visitor IP is stored without asking any provider
+  ```
+
+  The "A down" test checks the stored row: `country: 'India', city: 'Jaipur (from B)', geoSource: 'ipapi.co'`, and the log line `geo: ip-api.com failed (connect ECONNREFUSED), trying ipapi.co`.
+
+  Unit tests for the chain and the two real adapters (`tests/unit/geoChain.test.ts`, `tests/unit/geoProviders.test.ts`):
+
+  ```
+  geo fallback chain
+    ✓ uses provider A when it answers, and never asks B
+    ✓ A down -> B answers -> enriched by B, with a log line
+    ✓ A too slow -> gives up after the timeout and B answers
+    ✓ a provider that ignores the abort signal still times out
+    ✓ a provider that throws synchronously is treated as down
+    ✓ after A fails, skips it during the cool-down and asks it again afterwards
+    ✓ never puts the visitor IP in the log
+  ip-api.com adapter (provider A)
+    ✓ reads country and city from a success answer
+    ✓ throws on a "fail" answer, so the chain moves on
+    ✓ throws when over its rate limit
+  ipapi.co adapter (provider B)
+    ✓ reads country_name and city
+    ✓ throws on an error answer
+    ✓ throws on a server error
+  ```
+
+  With the fallback removed (stop after the first failure), 8 tests failed.
+- [x] All providers down → submission still succeeds (without geo). Degrade, never fail.
+
+  ```
+  geo enrichment on a real submission
+    ✓ all providers down -> the submission still succeeds and is stored without a location
+  geo fallback chain
+    ✓ all providers down -> resolves with nulls, never throws
+  ```
+
+  With the chain changed to throw when nobody answers, that integration test got a 500 instead of 201.
+
+  Real server, where both providers really were unreachable (the build machine's network blocks them), with `TRUST_PROXY=1` so the test IP is used:
+
+  ```
+  $ curl -X POST localhost:3000/submissions/a792daff-cfa9-42b9-8eef-9b7dbd5561e3 -H 'Content-Type: application/json' \
+      -H 'X-Forwarded-For: 81.2.69.142' -d '{"data":{"email":"visitor3@example.com"}}'
+  {"submission":{"id":"b5cf5696-d8d3-494d-96cb-3190c346c834","createdAt":"2026-12-20T17:32:02.466Z"}} [201] in 0.070090s
+  ```
+
+  Server log:
+
+  ```
+  geo: ip-api.com failed (fetch failed: ENOTFOUND), trying ipapi.co
+  geo: ipapi.co failed (fetch failed: ENOTFOUND), saving without a location
+  ```
+
+  A second send right after skipped both providers (cool-down) and answered in 0.004 s:
+
+  ```
+  geo: skipping ip-api.com (failed recently), trying ipapi.co
+  geo: skipping ipapi.co (failed recently), saving without a location
+  ```
+
+  ```
+          email         |  ipAddress  | country | city | geoSource
+  ----------------------+-------------+---------+------+-----------
+   visitor1@example.com | 81.2.69.142 |         |      |
+   visitor2@example.com | 81.2.69.142 |         |      |
+  ```
 - [ ] A failing confirmation email / webhook does not prevent the submission from being stored.
 
 ## Tests & documentation

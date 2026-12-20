@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), and abuse protection (rate limits and a honeypot). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), and geo enrichment with a fallback provider. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -131,8 +131,12 @@ Checks, in order:
 6. Honeypot: the widget's form has a hidden field `_hp` that real visitors never see. If it arrives filled in, the answer is a normal-looking 201 but nothing is stored, and the server logs `[spam] honeypot triggered widget=<id>` (no visitor data). An empty `_hp` is removed before validation.
 7. `data` matches this widget's fields: required fields present, emails look like emails, phone numbers look like phone numbers, nothing over `maxLength`, no unknown fields. Otherwise 400 `VALIDATION_ERROR` with `details`.
 8. Optional `Idempotency-Key` header (8 to 100 characters of letters, numbers, `-_:.`). Sending the same key and data again returns the first submission with `Idempotent-Replayed: true` and stores nothing new. The same key with different data gives 422 `IDEMPOTENCY_KEY_REUSED`. A badly formed key gives 400 `INVALID_IDEMPOTENCY_KEY`.
+9. Geo lookup: country and city from the visitor IP, from ip-api.com, or ipapi.co if that fails, or neither (saved with `country`, `city` and `geoSource` null). Never blocks the save. Repeats, honeypot hits and invalid sends never cost a lookup.
+10. Store the submission.
 
 The visitor's IP is stored with the submission and is what the per-IP limit counts. By default `X-Forwarded-For` is ignored, so it can't be faked; set `TRUST_PROXY=1` only when the API runs behind one real proxy.
+
+**Geo enrichment.** Provider A is ip-api.com, provider B is ipapi.co. Each gets `GEO_TIMEOUT_MS` (1.5 s) to answer; down, slow, an error answer or "over the limit" all count as a failure, and the next provider is tried. A provider that failed is skipped for `GEO_COOLDOWN_MS` (30 s). If none answers, the submission is saved without a location: a geo problem never loses a signup. Private and local IPs (`127.0.0.1`, `192.168.x.x`, `10.x`, `::1`, ...) are never sent to a provider. Each failure logs one line without the visitor IP, for example `geo: ip-api.com failed (timeout), trying ipapi.co`.
 
 Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429 carries CORS headers so the widget can read it and show a message.
 
@@ -145,6 +149,8 @@ Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429
 ## Known limitations
 
 - **Rate limit counters live in memory.** They reset when the API restarts, and two API servers would each keep their own count. That's fine for one server; with several, the limiter would use a shared store such as Redis.
+- **Geo lookups happen before the save.** The worst case adds about 3 seconds (both providers timing out once); after that the cool-down skips them. Moving the lookup to a background job would keep the reply instant, at the cost of rows briefly having no location.
+- **ip-api.com's free tier is plain HTTP and 45 lookups a minute; ipapi.co's free tier has a daily cap.** Fine for a demo, not for real traffic. A paid plan or a local GeoIP database would replace them behind the same `GeoProvider` interface.
 - **The honeypot only stops simple bots.** A bot that renders the page like a browser can leave the hidden field empty. Rate limits still cap it; a stronger option would be a signed, time-stamped form token.
 
 ## Project layout

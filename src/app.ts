@@ -4,9 +4,11 @@ import { notFound } from './middleware/notFound';
 import { adminRouter } from './routes/admin';
 import { healthRouter } from './routes/health.routes';
 import { publicRouter } from './routes/public';
+import type { AuthService } from './services/auth.service';
 
 export interface AppDependencies {
   checkDatabase: () => Promise<void>;
+  auth: AuthService;
 }
 
 // Builds the Express app without starting a server, so tests can call it directly.
@@ -19,7 +21,7 @@ export function createApp(deps: AppDependencies): Express {
 
   app.use(healthRouter(deps.checkDatabase));
   app.use(publicRouter());
-  app.use(adminRouter());
+  app.use(adminRouter({ auth: deps.auth }));
 
   app.use(notFound);
   app.use(errorHandler);

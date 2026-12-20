@@ -51,8 +51,11 @@ model Submission {
   widget         Widget   @relation(fields: [widgetId], references: [id], onDelete: Cascade)
   data           Json
   ipAddress      String
+  // Filled by the geo lookup (piece 5). Null when no provider could answer: we save anyway.
   country        String?
   city           String?
+  // Which provider answered ("ip-api.com" or "ipapi.co"), or null if none did.
+  geoSource      String?
   // Sent by the widget script with each form send, so a double click or a retry is stored once.
   idempotencyKey String?
   // Fingerprint of the submitted data, to spot the same key reused with different data.

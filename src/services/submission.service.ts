@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type Submission } from '@prisma/client';
+import type { GeoLookup } from '../geo/types';
 import { HttpError } from '../lib/httpError';
 import type { SubmissionRepository } from '../repositories/submission.repository';
 
@@ -32,8 +33,8 @@ function result(submission: Submission, replayed: boolean): SubmitResult {
   return { submission: { id: submission.id, createdAt: submission.createdAt }, replayed };
 }
 
-export function createSubmissionService(deps: { submissions: SubmissionRepository }): SubmissionService {
-  const { submissions } = deps;
+export function createSubmissionService(deps: { submissions: SubmissionRepository; geo: GeoLookup }): SubmissionService {
+  const { submissions, geo } = deps;
 
   // Same key seen before: same data means it's a repeat (answer as before);
   // different data means the key was reused by mistake.
@@ -57,6 +58,10 @@ export function createSubmissionService(deps: { submissions: SubmissionRepositor
         if (existing) return replayOrReject(existing, requestHash);
       }
 
+      // Country and city from the visitor IP. Never throws: if every provider fails,
+      // they stay null and the submission is saved anyway. Replays (above) skip this.
+      const location = await geo.locate(input.ipAddress);
+
       try {
         const created = await submissions.create({
           widgetId: input.widgetId,
@@ -64,6 +69,9 @@ export function createSubmissionService(deps: { submissions: SubmissionRepositor
           ipAddress: input.ipAddress,
           idempotencyKey: input.idempotencyKey,
           requestHash,
+          country: location.country,
+          city: location.city,
+          geoSource: location.source,
         });
         return result(created, false);
       } catch (err) {

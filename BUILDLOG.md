@@ -120,3 +120,34 @@ Over either limit, the visitor gets a 429 with a `Retry-After` header saying how
 Both are written down in the README.
 
 **Where AI helped:** writing the middleware and the 15 tests. I decided where each limiter sits in the line of checks, and I asked for the "remove it and watch the tests fail" checks again.
+
+## Piece 5: Geo lookup with a backup provider
+
+**What I built:** every submission now gets the visitor's country and city, looked up from their IP. The owner can see where signups come from. Two free providers are tried in order. If neither answers, the submission is saved anyway.
+
+**The chain:**
+
+1. Ask ip-api.com.
+2. If that fails, ask ipapi.co.
+3. If that fails too, save with `country`, `city` and `geoSource` set to null.
+
+"Fails" means the provider is down, too slow (each one gets 1.5 seconds), answers with an error, or says we're over its limit. A new `geoSource` column records which provider answered, so the database itself shows whether A or B did the work.
+
+**The rule I cared most about: a geo problem must never lose a signup.** The chain's `locate()` can't throw. Every failure is caught, logged and turned into "try the next one" or "no location". I proved the tests protect this. I changed the chain to throw when nobody answers, and the "all providers down" test got a 500 instead of 201.
+
+**Providers sit behind a small interface.** Each provider is a `GeoProvider` with one method, `lookup(ip, signal)`, that throws on any failure. The chain doesn't know about HTTP, and the adapters don't know about fallbacks. That's why the tests can use two fake providers, one that answers and one I can switch "down" or "hang", without any network calls. Swapping in a paid provider later would be one new adapter.
+
+**A bug the timeout test caught.** When a provider runs out of time, I abort its request. A real fetch then fails with its own "aborted" error, and that error sometimes won the race against my timer. So the log said "aborted" instead of "timeout". Now, if the request was aborted, the reason is always reported as "timeout". The same test also covers a provider that ignores the abort completely: the chain still moves on.
+
+**Don't make every visitor wait for a broken provider.** Without help, if ip-api.com hangs, every visitor waits 1.5 seconds before we try the backup. So after a provider fails, I skip it for 30 seconds. On the real server, the first send with both providers unreachable took 0.04 seconds (they failed fast). The next one skipped both and took 0.004 seconds.
+
+**Small things that matter:**
+
+- Private IPs like `127.0.0.1` and `192.168.x.x` are never sent to a provider. Nobody can place them, and they'd waste the free quota.
+- Repeats with the same Idempotency-Key, honeypot hits and invalid sends never cost a lookup.
+- The log lines never include the visitor's IP.
+- Node's fetch only says "fetch failed", so I add the real cause (like `ENOTFOUND`) to the log line.
+
+**Honest limits.** The lookup happens before the save, so the worst case adds about 3 seconds. The free tiers are small: ip-api.com allows 45 a minute over plain HTTP, and ipapi.co has a daily cap. Both are in the README.
+
+**Where AI helped:** writing the adapters, the chain and the 38 new tests. I chose to look up before saving rather than in a background job, and I asked for the cool-down and the "never fail" mutation check.

@@ -19,6 +19,9 @@ const envSchema = z.object({
   // Public submission limits, per minute. Over the limit the visitor gets 429 with Retry-After.
   RATE_LIMIT_PER_IP_PER_MINUTE: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_PER_WIDGET_PER_MINUTE: z.coerce.number().int().positive().default(100),
+  // Geo lookup: how long each provider gets (ms), and how long to skip a provider after it fails.
+  GEO_TIMEOUT_MS: z.coerce.number().int().min(100).max(10_000).default(1500),
+  GEO_COOLDOWN_MS: z.coerce.number().int().min(0).default(30_000),
   // Signs owner login tokens. Anyone who knows it can forge a login, so it must be long and secret.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   // How long a login token stays valid, in seconds (default 1 hour).

@@ -61,3 +61,15 @@ describe('rate limit settings', () => {
     expect(() => loadEnv({ ...valid, RATE_LIMIT_PER_WIDGET_PER_MINUTE: 'lots' })).toThrow(/RATE_LIMIT_PER_WIDGET_PER_MINUTE/);
   });
 });
+
+describe('geo settings', () => {
+  it('default to 1.5 s per provider and a 30 s cool-down', () => {
+    const env = loadEnv(valid);
+    expect(env.GEO_TIMEOUT_MS).toBe(1500);
+    expect(env.GEO_COOLDOWN_MS).toBe(30_000);
+  });
+
+  it('refuse a timeout so long it would hang every submission', () => {
+    expect(() => loadEnv({ ...valid, GEO_TIMEOUT_MS: '60000' })).toThrow(/GEO_TIMEOUT_MS/);
+  });
+});

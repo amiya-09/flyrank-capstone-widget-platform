@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. The skeleton is in place (health check, error handling, Docker setup). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup) and owner sign-up and login. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -34,6 +34,7 @@ Website Visitor
 Needs Docker.
 
 ```bash
+cp .env.example .env          # then set your own JWT_SECRET and password
 docker compose up --build
 curl http://localhost:3000/health
 # {"status":"ok","database":"up"}
@@ -53,10 +54,33 @@ npm run dev                   # API on http://localhost:3000, restarts on change
 
 ## Tests
 
+The integration tests need Postgres and their own database (`TEST_DATABASE_URL` in `.env`, name ending in `_test`). They create it, migrate it and wipe it on every run, so they never touch your dev data.
+
 ```bash
-npm test          # Jest
-npm run typecheck # strict TypeScript check
+docker compose up -d db   # Postgres for the tests
+npm test                  # unit + integration tests
+npm run typecheck         # strict TypeScript check
 ```
+
+## API
+
+Errors always look like `{"error":{"code":"...","message":"..."}}`. Validation errors add `details: [{field, message}]`.
+
+### Owner accounts
+
+| Method | Path | Auth | What it does |
+|---|---|---|---|
+| POST | `/auth/register` | none | Body `{email, password, companyName}`. Returns 201 `{token, tokenType, expiresIn, owner}`. 400 bad input, 409 email taken. |
+| POST | `/auth/login` | none | Body `{email, password}`. Returns 200 with the same shape. 401 `INVALID_CREDENTIALS` for a wrong email or password (same answer for both). |
+| GET | `/auth/me` | Bearer token | Returns `{owner}`. 401 `MISSING_TOKEN`, `INVALID_TOKEN` or `TOKEN_EXPIRED`. |
+
+Send the token as `Authorization: Bearer <token>`. Tokens last 1 hour (`JWT_EXPIRES_IN_SECONDS`).
+
+### System
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/health` | 200 `{"status":"ok","database":"up"}`, or 503 if the database is down. |
 
 ## Project layout
 
@@ -66,13 +90,19 @@ src/
   server.ts           starts the server
   config/env.ts       reads and checks environment variables
   lib/                shared helpers (Prisma client, HttpError)
-  middleware/         404 and error handlers
+  middleware/         auth check, body validation, 404 and error handlers
+  repositories/       the only code that talks to the database
+  services/           business rules (e.g. auth.service.ts)
+  validation/         Zod schemas for request bodies
   routes/
     health.routes.ts  GET /health
-    admin/            logged-in owner routes only (auth applied here)
+    admin/            owner routes (auth.routes.ts; login check applied here)
     public/           open-internet routes only (CORS + rate limits applied here)
 prisma/               schema and migrations
-tests/                Jest tests
+tests/
+  unit/               no database needed
+  integration/        real Postgres test database
+  setup/, helpers/    test database setup and shared helpers
 ```
 
 ## License

@@ -1,6 +1,6 @@
 # Manifest for the capstone evaluator. Updated as features land.
 name: flyrank-capstone-widget-platform
-run: docker compose up --build
+run: "[ -f .env ] || cp .env.example .env; docker compose up --build"
 seed: "" # added with the demo data piece
 test: npm test
 base_url: http://localhost:3000

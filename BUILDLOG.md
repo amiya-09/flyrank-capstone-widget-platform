@@ -41,3 +41,19 @@ I work out the design myself first, in my Notion notes: who the actors are, the 
 **Tests got a real database.** Auth needs real rows, so I added a separate test database. Before the tests start it is migrated automatically, and every test wipes it first. As a safety net, the tests refuse to run unless the database name ends in `_test`, because they delete everything in it. The tests are now split into `unit` (no database) and `integration` (real Postgres).
 
 **Where AI helped:** writing the service, middleware and most of the 25 auth tests. I checked each test name against the behaviour I wanted and asked for the attack cases (`alg: none`, edited token, expired token, wrong secret).
+
+## Piece 2: Widget CRUD and embed snippets
+
+**What I built:** create, list, get, edit and delete for widgets, plus `GET /widgets/:id/embed`, which returns the one-line script tag an owner pastes on their site. All of it sits behind the login check from piece 1.
+
+**Tenant isolation is in the repository, not the routes.** Every method in `widget.repository.ts` takes `ownerId` as a required argument and puts it in the `WHERE` clause, so TypeScript won't let me call it without one. Edits and deletes are a single `UPDATE/DELETE ... WHERE id = ? AND ownerId = ?`, so there's no gap between "is it yours?" and "change it". Someone else's widget gets a 404 that is byte-for-byte the same as a widget that doesn't exist, so a curious tenant can't even learn which ids are real.
+
+**I checked that the isolation tests actually bite.** I temporarily removed `ownerId` from the repository's lookups and ran the tests again: 5 isolation tests failed straight away. Then I put it back and everything passed. A test that still passes when the protection is gone isn't proving anything.
+
+**Unknown fields are refused, not ignored.** If someone sends `ownerId` in the body to try to create or move a widget under another account, they get a 400 that names the field. Silently dropping it would also be safe, but refusing makes the attempt visible.
+
+**A migration problem Prisma would have caused.** I changed `type` from free text to a real enum. Prisma's generated migration dropped the column and added it back, which deletes every existing widget's type, and fails outright on a table that already has rows. I rewrote it to convert the column in place (`ALTER COLUMN ... TYPE "WidgetType" USING ...`). I tested it by inserting an old-style widget first: after the migration its type was still `signup_form`. I also checked with `prisma migrate diff` that my hand-written SQL matches the schema exactly.
+
+**Deleting a widget deletes its submissions.** The first migration blocked deleting a widget that had submissions, which would have shown up as a 500. I chose cascade: it's the owner's own data, and if they want to keep it they can switch the widget off (`isActive: false`) instead of deleting it.
+
+**Where AI helped:** writing the schemas, service and tests. I chose cascade over a 409 after we talked through both options, and I asked for the "remove the protection and watch the tests fail" check.

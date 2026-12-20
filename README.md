@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup) and owner sign-up and login. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, and widget management with embed snippets. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -75,6 +75,40 @@ Errors always look like `{"error":{"code":"...","message":"..."}}`. Validation e
 | GET | `/auth/me` | Bearer token | Returns `{owner}`. 401 `MISSING_TOKEN`, `INVALID_TOKEN` or `TOKEN_EXPIRED`. |
 
 Send the token as `Authorization: Bearer <token>`. Tokens last 1 hour (`JWT_EXPIRES_IN_SECONDS`).
+
+### Widgets (owner only)
+
+All routes need `Authorization: Bearer <token>` (401 without it). An owner only ever sees their own widgets: someone else's widget answers **404**, exactly like a widget that doesn't exist.
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/widgets` | Create a widget. Returns 201 `{widget}` including `embed.snippet`. |
+| GET | `/widgets` | List my widgets, newest first: `{widgets: [...]}`. |
+| GET | `/widgets/:id` | One of my widgets. 404 `WIDGET_NOT_FOUND` otherwise. |
+| PATCH | `/widgets/:id` | Change only the fields sent. `displayOptions` is merged. |
+| DELETE | `/widgets/:id` | 204. Also deletes the widget's submissions. |
+| GET | `/widgets/:id/embed` | `{scriptUrl, snippet}`: the one line to paste on a website. |
+
+Widget body:
+
+```json
+{
+  "type": "signup_form",
+  "title": "Get 10% off your first order!",
+  "description": "Join the Sweet Crumbs list.",
+  "buttonText": "Subscribe",
+  "fields": [
+    { "name": "email", "label": "Your email", "kind": "email", "required": true, "maxLength": 255 }
+  ],
+  "displayOptions": { "position": "bottom-right", "primaryColor": "#2563eb", "successMessage": "Thanks!" },
+  "isActive": true
+}
+```
+
+- `type`: `signup_form`, `cta` or `popover`. A `signup_form` needs at least one `email` field.
+- `fields`: 1 to 10, unique names (letters, numbers, `_`, starting with a letter), `kind` is `email`, `text`, `textarea` or `tel`, `maxLength` up to 1000 (default 255).
+- `displayOptions` (optional): `position` is `inline`, `bottom-right`, `bottom-left` or `center`; `primaryColor` is a hex colour; `successMessage` up to 200 characters.
+- Unknown fields (for example `ownerId`) are refused with 400.
 
 ### System
 

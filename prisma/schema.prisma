@@ -33,6 +33,8 @@ model Widget {
   buttonText     String
   displayOptions Json         @default("{}")
   isActive       Boolean      @default(true)
+  // Websites allowed to send submissions (CORS), e.g. "https://sweetcrumbs.com". Empty = any website.
+  allowedOrigins String[]     @default([])
   createdAt      DateTime     @default(now())
   // Changes on every edit; the cached public config (piece 7) uses it to know when it is stale.
   updatedAt      DateTime     @default(now()) @updatedAt
@@ -43,15 +45,22 @@ model Widget {
 }
 
 model Submission {
-  id          String   @id @default(uuid())
-  widgetId    String
+  id             String   @id @default(uuid())
+  widgetId       String
   // Deleting a widget deletes its submissions too (the owner's own data, the owner's choice).
-  widget      Widget   @relation(fields: [widgetId], references: [id], onDelete: Cascade)
-  data        Json
-  ipAddress   String
-  country     String?
-  city        String?
-  createdAt   DateTime @default(now())
+  widget         Widget   @relation(fields: [widgetId], references: [id], onDelete: Cascade)
+  data           Json
+  ipAddress      String
+  country        String?
+  city           String?
+  // Sent by the widget script with each form send, so a double click or a retry is stored once.
+  idempotencyKey String?
+  // Fingerprint of the submitted data, to spot the same key reused with different data.
+  requestHash    String?
+  createdAt      DateTime @default(now())
 
-  @@index([widgetId])
+  // One row per key per widget. Rows without a key don't clash (NULLs are distinct in Postgres).
+  @@unique([widgetId, idempotencyKey])
+  // The dashboard reads "this widget's submissions, newest first" and counts over time.
+  @@index([widgetId, createdAt])
 }

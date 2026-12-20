@@ -1,9 +1,12 @@
 import type { Express } from 'express';
 import { createApp } from '../../src/app';
 import { prisma } from '../../src/lib/prisma';
+import { createPublicWidgetRepository } from '../../src/repositories/publicWidget.repository';
+import { createSubmissionRepository } from '../../src/repositories/submission.repository';
 import { createUserRepository } from '../../src/repositories/user.repository';
 import { createWidgetRepository } from '../../src/repositories/widget.repository';
 import { createAuthService, type AuthService } from '../../src/services/auth.service';
+import { createSubmissionService } from '../../src/services/submission.service';
 import { createWidgetService } from '../../src/services/widget.service';
 
 export const TEST_PUBLIC_BASE_URL = 'http://api.widgets.test';
@@ -12,7 +15,10 @@ export const TEST_JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long'
 
 // The real app wired to the test database. bcrypt uses 4 rounds so tests stay fast;
 // production uses 12 (BCRYPT_ROUNDS).
-export function buildTestApp(): { app: Express; auth: AuthService } {
+export function buildTestApp(options: { trustProxy?: boolean | number | string } = {}): {
+  app: Express;
+  auth: AuthService;
+} {
   const auth = createAuthService({
     users: createUserRepository(prisma),
     jwtSecret: TEST_JWT_SECRET,
@@ -29,6 +35,9 @@ export function buildTestApp(): { app: Express; auth: AuthService } {
     },
     auth,
     widgets,
+    publicWidgets: createPublicWidgetRepository(prisma),
+    submissions: createSubmissionService({ submissions: createSubmissionRepository(prisma) }),
+    trustProxy: options.trustProxy ?? false,
   });
   return { app, auth };
 }

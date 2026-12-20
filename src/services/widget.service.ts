@@ -27,6 +27,7 @@ export interface WidgetView {
   fields: WidgetField[];
   displayOptions: DisplayOptions;
   isActive: boolean;
+  allowedOrigins: string[];
   createdAt: Date;
   updatedAt: Date;
   embed: EmbedInfo;
@@ -76,6 +77,7 @@ export function createWidgetService(options: WidgetServiceOptions): WidgetServic
       fields: widget.fields as unknown as WidgetField[],
       displayOptions: widget.displayOptions as unknown as DisplayOptions,
       isActive: widget.isActive,
+      allowedOrigins: widget.allowedOrigins,
       createdAt: widget.createdAt,
       updatedAt: widget.updatedAt,
       embed: embedFor(widget.id),
@@ -99,6 +101,7 @@ export function createWidgetService(options: WidgetServiceOptions): WidgetServic
         fields: input.fields,
         displayOptions: input.displayOptions,
         isActive: input.isActive,
+        allowedOrigins: input.allowedOrigins,
       });
       return toView(widget);
     },
@@ -123,6 +126,7 @@ export function createWidgetService(options: WidgetServiceOptions): WidgetServic
       if (input.buttonText !== undefined) changes.buttonText = input.buttonText;
       if (input.fields !== undefined) changes.fields = input.fields;
       if (input.isActive !== undefined) changes.isActive = input.isActive;
+      if (input.allowedOrigins !== undefined) changes.allowedOrigins = input.allowedOrigins;
       if (input.displayOptions !== undefined) {
         changes.displayOptions = {
           ...(current.displayOptions as unknown as DisplayOptions),

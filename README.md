@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, and widget management with embed snippets. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, and the public submission endpoint (CORS, validation, duplicate-send protection). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -21,7 +21,7 @@ Customer Website (any origin)
                     └─► render widget
 
 Website Visitor
-      └─► POST /submissions   (public · CORS)
+      └─► POST /submissions/:widgetId   (public · CORS)
              ├─► validation              bad payload → 4xx, never 500
              ├─► rate limit + honeypot   flood → 429, service stays up
              ├─► geo: provider A ─► provider B ─► store anyway
@@ -101,14 +101,35 @@ Widget body:
     { "name": "email", "label": "Your email", "kind": "email", "required": true, "maxLength": 255 }
   ],
   "displayOptions": { "position": "bottom-right", "primaryColor": "#2563eb", "successMessage": "Thanks!" },
-  "isActive": true
+  "isActive": true,
+  "allowedOrigins": ["https://sweetcrumbs.com"]
 }
 ```
 
 - `type`: `signup_form`, `cta` or `popover`. A `signup_form` needs at least one `email` field.
 - `fields`: 1 to 10, unique names (letters, numbers, `_`, starting with a letter), `kind` is `email`, `text`, `textarea` or `tel`, `maxLength` up to 1000 (default 255).
 - `displayOptions` (optional): `position` is `inline`, `bottom-right`, `bottom-left` or `center`; `primaryColor` is a hex colour; `successMessage` up to 200 characters.
+- `allowedOrigins` (optional): up to 20 websites allowed to send this widget's form, written as an origin (`https://sweetcrumbs.com`, no path). Stored in a normal form (lowercase, no trailing slash). Empty (the default) means any website.
 - Unknown fields (for example `ownerId`) are refused with 400.
+
+### Submissions (public, called by the widget on a customer's website)
+
+No login. Open to the whole internet, protected by the checks below.
+
+| Method | Path | What it does |
+|---|---|---|
+| OPTIONS | `/submissions/:widgetId` | CORS preflight. 204 with `Access-Control-Allow-Origin` (the caller's origin echoed back), `-Methods: POST`, `-Headers: Content-Type,Idempotency-Key`, `-Max-Age: 600`. 403 `ORIGIN_NOT_ALLOWED` if the website isn't on the widget's `allowedOrigins`. |
+| POST | `/submissions/:widgetId` | Body `{"data": {"email": "visitor@example.com", ...}}` with the widget's own field names. Returns 201 `{submission: {id, createdAt}}`. |
+
+Checks, in order:
+
+1. Widget exists and is switched on, otherwise 404 `WIDGET_NOT_FOUND`.
+2. The `Origin` header is on the widget's `allowedOrigins` (or the list is empty), otherwise 403 `ORIGIN_NOT_ALLOWED`. Requests without an `Origin` header (not a browser) are allowed; rate limits and spam checks deal with those.
+3. Body is `application/json` (415 otherwise), valid JSON (400 `MALFORMED_JSON`) and at most 10 KB (413 `PAYLOAD_TOO_LARGE`).
+4. `data` matches this widget's fields: required fields present, emails look like emails, phone numbers look like phone numbers, nothing over `maxLength`, no unknown fields. Otherwise 400 `VALIDATION_ERROR` with `details`.
+5. Optional `Idempotency-Key` header (8 to 100 characters of letters, numbers, `-_:.`). Sending the same key and data again returns the first submission with `Idempotent-Replayed: true` and stores nothing new. The same key with different data gives 422 `IDEMPOTENCY_KEY_REUSED`. A badly formed key gives 400 `INVALID_IDEMPOTENCY_KEY`.
+
+The visitor's IP is stored with the submission. By default `X-Forwarded-For` is ignored, so it can't be faked; set `TRUST_PROXY=1` only when the API runs behind one real proxy.
 
 ### System
 
@@ -131,7 +152,7 @@ src/
   routes/
     health.routes.ts  GET /health
     admin/            owner routes (auth.routes.ts; login check applied here)
-    public/           open-internet routes only (CORS + rate limits applied here)
+    public/           open-internet routes only (submissions.routes.ts; CORS + rate limits applied here)
 prisma/               schema and migrations
 tests/
   unit/               no database needed

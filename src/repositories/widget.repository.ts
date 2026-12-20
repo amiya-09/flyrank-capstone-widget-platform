@@ -8,6 +8,7 @@ export interface WidgetData {
   fields: Prisma.InputJsonValue;
   displayOptions: Prisma.InputJsonValue;
   isActive: boolean;
+  allowedOrigins: string[];
 }
 
 // The only code that reads or writes the Widget table.

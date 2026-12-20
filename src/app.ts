@@ -1,16 +1,22 @@
 import express, { type Express } from 'express';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
+import type { PublicWidgetRepository } from './repositories/publicWidget.repository';
 import { adminRouter } from './routes/admin';
 import { healthRouter } from './routes/health.routes';
 import { publicRouter } from './routes/public';
 import type { AuthService } from './services/auth.service';
+import type { SubmissionService } from './services/submission.service';
 import type { WidgetService } from './services/widget.service';
 
 export interface AppDependencies {
   checkDatabase: () => Promise<void>;
   auth: AuthService;
   widgets: WidgetService;
+  publicWidgets: PublicWidgetRepository;
+  submissions: SubmissionService;
+  // Express "trust proxy" setting (see TRUST_PROXY in .env.example). Default: don't trust.
+  trustProxy?: boolean | number | string;
 }
 
 // Builds the Express app without starting a server, so tests can call it directly.
@@ -18,11 +24,16 @@ export function createApp(deps: AppDependencies): Express {
   const app = express();
 
   app.disable('x-powered-by');
-  // Small limit on purpose: widget submissions are a few fields, not files.
-  app.use(express.json({ limit: '10kb' }));
+  app.set('trust proxy', deps.trustProxy ?? false);
 
   app.use(healthRouter(deps.checkDatabase));
-  app.use(publicRouter());
+
+  // Public routes come before the shared JSON parser: they run their CORS checks first
+  // and then read the body themselves (10 KB limit).
+  app.use(publicRouter({ publicWidgets: deps.publicWidgets, submissions: deps.submissions }));
+
+  // Small limit on purpose: owner requests are small JSON documents, not files.
+  app.use(express.json({ limit: '10kb' }));
   app.use(adminRouter({ auth: deps.auth, widgets: deps.widgets }));
 
   app.use(notFound);

@@ -8,3 +8,11 @@ endpoints:
   - method: GET
     path: /health
     expect: 200
+  - method: OPTIONS
+    path: /submissions/{widgetId}
+    note: CORS preflight for the widget's form
+    expect: 204
+  - method: POST
+    path: /submissions/{widgetId}
+    note: 'public; body {"data": {...widget fields}}; optional Idempotency-Key header'
+    expect: 201

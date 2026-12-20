@@ -11,6 +11,11 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   // Where this API is reachable from the internet. Used to build the embed snippet.
   PUBLIC_BASE_URL: z.url().default('http://localhost:3000'),
+  // Whether to believe the X-Forwarded-For header when working out a visitor's IP.
+  // Keep "false" unless the API really sits behind a proxy you control: otherwise anyone can fake
+  // the header to pretend to be a different IP and slip past rate limits.
+  // Accepts false, true, a number of proxy hops (e.g. 1), or Express values like "loopback".
+  TRUST_PROXY: z.string().default('false'),
   // Signs owner login tokens. Anyone who knows it can forge a login, so it must be long and secret.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   // How long a login token stays valid, in seconds (default 1 hour).
@@ -31,4 +36,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   return parsed.data;
+}
+
+// Turns TRUST_PROXY into the value Express's "trust proxy" setting expects.
+export function parseTrustProxy(value: string): boolean | number | string {
+  if (value === 'false') return false;
+  if (value === 'true') return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
 }

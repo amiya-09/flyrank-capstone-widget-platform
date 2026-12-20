@@ -1,5 +1,7 @@
 import type { Express } from 'express';
 import { createApp } from '../../src/app';
+import { createGeoChain } from '../../src/geo/geoChain';
+import type { GeoLookup } from '../../src/geo/types';
 import { prisma } from '../../src/lib/prisma';
 import type { RateLimitSettings } from '../../src/middleware/rateLimits';
 import { createPublicWidgetRepository } from '../../src/repositories/publicWidget.repository';
@@ -18,7 +20,7 @@ export const TEST_JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long'
 // production uses 12 (BCRYPT_ROUNDS).
 // Rate limits are high by default so ordinary tests never hit them; the rate-limit tests pass low ones.
 export function buildTestApp(
-  options: { trustProxy?: boolean | number | string; rateLimits?: RateLimitSettings } = {},
+  options: { trustProxy?: boolean | number | string; rateLimits?: RateLimitSettings; geo?: GeoLookup } = {},
 ): {
   app: Express;
   auth: AuthService;
@@ -40,7 +42,11 @@ export function buildTestApp(
     auth,
     widgets,
     publicWidgets: createPublicWidgetRepository(prisma),
-    submissions: createSubmissionService({ submissions: createSubmissionRepository(prisma) }),
+    // No geo providers by default (no network in tests); the geo tests pass fake ones.
+    submissions: createSubmissionService({
+      submissions: createSubmissionRepository(prisma),
+      geo: options.geo ?? createGeoChain({ providers: [], timeoutMs: 1000, cooldownMs: 0 }),
+    }),
     rateLimits: options.rateLimits ?? { perIpPerMinute: 1000, perWidgetPerMinute: 1000 },
     trustProxy: options.trustProxy ?? false,
   });

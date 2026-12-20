@@ -6,6 +6,9 @@ export interface NewSubmission {
   ipAddress: string;
   idempotencyKey: string | null;
   requestHash: string;
+  country: string | null;
+  city: string | null;
+  geoSource: string | null;
 }
 
 // The only code that writes the Submission table from the public side.

@@ -1,5 +1,7 @@
 import { createApp } from './app';
 import { loadEnv, parseTrustProxy } from './config/env';
+import { createGeoChain } from './geo/geoChain';
+import { createIpApiComProvider, createIpapiCoProvider } from './geo/providers';
 import { prisma } from './lib/prisma';
 import { createUserRepository } from './repositories/user.repository';
 import { createPublicWidgetRepository } from './repositories/publicWidget.repository';
@@ -30,7 +32,15 @@ const app = createApp({
   auth,
   widgets,
   publicWidgets: createPublicWidgetRepository(prisma),
-  submissions: createSubmissionService({ submissions: createSubmissionRepository(prisma) }),
+  submissions: createSubmissionService({
+    submissions: createSubmissionRepository(prisma),
+    // Provider A, then provider B, then save without a location.
+    geo: createGeoChain({
+      providers: [createIpApiComProvider(), createIpapiCoProvider()],
+      timeoutMs: env.GEO_TIMEOUT_MS,
+      cooldownMs: env.GEO_COOLDOWN_MS,
+    }),
+  }),
   rateLimits: {
     perIpPerMinute: env.RATE_LIMIT_PER_IP_PER_MINUTE,
     perWidgetPerMinute: env.RATE_LIMIT_PER_WIDGET_PER_MINUTE,

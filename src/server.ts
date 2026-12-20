@@ -31,6 +31,10 @@ const app = createApp({
   widgets,
   publicWidgets: createPublicWidgetRepository(prisma),
   submissions: createSubmissionService({ submissions: createSubmissionRepository(prisma) }),
+  rateLimits: {
+    perIpPerMinute: env.RATE_LIMIT_PER_IP_PER_MINUTE,
+    perWidgetPerMinute: env.RATE_LIMIT_PER_WIDGET_PER_MINUTE,
+  },
   trustProxy: parseTrustProxy(env.TRUST_PROXY),
 });
 

@@ -48,3 +48,16 @@ describe('parseTrustProxy', () => {
     expect(loadEnv(valid).TRUST_PROXY).toBe('false');
   });
 });
+
+describe('rate limit settings', () => {
+  it('default to 10 per IP and 100 per widget per minute', () => {
+    const env = loadEnv(valid);
+    expect(env.RATE_LIMIT_PER_IP_PER_MINUTE).toBe(10);
+    expect(env.RATE_LIMIT_PER_WIDGET_PER_MINUTE).toBe(100);
+  });
+
+  it('refuse zero or non-numbers, so the limit can never be switched off by a typo', () => {
+    expect(() => loadEnv({ ...valid, RATE_LIMIT_PER_IP_PER_MINUTE: '0' })).toThrow(/RATE_LIMIT_PER_IP_PER_MINUTE/);
+    expect(() => loadEnv({ ...valid, RATE_LIMIT_PER_WIDGET_PER_MINUTE: 'lots' })).toThrow(/RATE_LIMIT_PER_WIDGET_PER_MINUTE/);
+  });
+});

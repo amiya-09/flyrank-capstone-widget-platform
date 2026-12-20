@@ -2,7 +2,9 @@ import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { prisma } from './lib/prisma';
 import { createUserRepository } from './repositories/user.repository';
+import { createWidgetRepository } from './repositories/widget.repository';
 import { createAuthService } from './services/auth.service';
+import { createWidgetService } from './services/widget.service';
 
 const env = loadEnv();
 
@@ -13,11 +15,17 @@ const auth = createAuthService({
   bcryptRounds: env.BCRYPT_ROUNDS,
 });
 
+const widgets = createWidgetService({
+  widgets: createWidgetRepository(prisma),
+  publicBaseUrl: env.PUBLIC_BASE_URL,
+});
+
 const app = createApp({
   checkDatabase: async () => {
     await prisma.$queryRaw`SELECT 1`;
   },
   auth,
+  widgets,
 });
 
 const server = app.listen(env.PORT, () => {

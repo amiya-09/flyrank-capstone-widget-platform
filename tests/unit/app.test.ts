@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { unusedAuth } from '../helpers/fakes';
+import { unusedAuth, unusedWidgets } from '../helpers/fakes';
 
 const healthyDb = async (): Promise<void> => {};
 const deadDb = async (): Promise<void> => {
@@ -9,28 +9,28 @@ const deadDb = async (): Promise<void> => {
 
 describe('app skeleton', () => {
   it('GET /health returns 200 when the database answers', async () => {
-    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth })).get('/health');
+    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth, widgets: unusedWidgets })).get('/health');
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok', database: 'up' });
   });
 
   it('GET /health returns 503 (not a crash) when the database is down', async () => {
-    const res = await request(createApp({ checkDatabase: deadDb, auth: unusedAuth })).get('/health');
+    const res = await request(createApp({ checkDatabase: deadDb, auth: unusedAuth, widgets: unusedWidgets })).get('/health');
 
     expect(res.status).toBe(503);
     expect(res.body).toEqual({ status: 'degraded', database: 'down' });
   });
 
   it('unknown routes return a JSON 404', async () => {
-    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth })).get('/does-not-exist');
+    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth, widgets: unusedWidgets })).get('/does-not-exist');
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
   it('malformed JSON returns a JSON 400, never a 500', async () => {
-    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth }))
+    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth, widgets: unusedWidgets }))
       .post('/anything')
       .set('Content-Type', 'application/json')
       .send('{"email": ');
@@ -40,7 +40,7 @@ describe('app skeleton', () => {
   });
 
   it('a body over 10kb returns a JSON 413, never a 500', async () => {
-    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth }))
+    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth, widgets: unusedWidgets }))
       .post('/anything')
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ message: 'x'.repeat(11 * 1024) }));
@@ -50,7 +50,7 @@ describe('app skeleton', () => {
   });
 
   it('does not advertise Express in response headers', async () => {
-    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth })).get('/health');
+    const res = await request(createApp({ checkDatabase: healthyDb, auth: unusedAuth, widgets: unusedWidgets })).get('/health');
 
     expect(res.headers['x-powered-by']).toBeUndefined();
   });

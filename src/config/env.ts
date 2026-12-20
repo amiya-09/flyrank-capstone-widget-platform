@@ -9,6 +9,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  // Where this API is reachable from the internet. Used to build the embed snippet.
+  PUBLIC_BASE_URL: z.url().default('http://localhost:3000'),
   // Signs owner login tokens. Anyone who knows it can forge a login, so it must be long and secret.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   // How long a login token stays valid, in seconds (default 1 hour).

@@ -13,7 +13,11 @@ export function validateBody(schema: z.ZodType): RequestHandler {
           code: 'VALIDATION_ERROR',
           message: 'Request body is invalid',
           details: result.error.issues.map((issue) => ({
-            field: issue.path.join('.'),
+            // For unknown fields (e.g. someone sending "ownerId"), name the field itself.
+            field:
+              issue.code === 'unrecognized_keys'
+                ? [...issue.path, issue.keys.join(', ')].join('.')
+                : issue.path.join('.'),
             message: issue.message,
           })),
         },

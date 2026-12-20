@@ -81,4 +81,6 @@ npm run db:migrate:dev      # create a new migration after a schema change
 
 `createApp()` in `src/app.ts` builds the app without listening; tests use it with supertest. Integration tests use `tests/helpers/testApp.ts` (real app on the test database) and call `resetDatabase()` before each test. The test database name must end in `_test`.
 
+Public routes are mounted before the global JSON parser: they run the widget lookup, origin check and CORS first (so even error answers carry CORS headers), then read the body themselves. Public code looks widgets up through `PublicWidgetRepository` (active widgets only, no owner data); admin code always uses the owner-scoped `WidgetRepository`.
+
 Auth: routes that need a login put `requireAuth(auth)` in front and read the owner with `getOwnerId(req)`. API errors use the shape `{ "error": { "code": "...", "message": "..." } }`.

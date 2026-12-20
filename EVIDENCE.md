@@ -84,9 +84,114 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
 ## Public submission API
 
-- [ ] Cross-origin submissions work: CORS headers correct, preflight (`OPTIONS`) handled.
-- [ ] All incoming input validated; malformed and oversized payloads rejected with appropriate 4xx codes and JSON errors.
-- [ ] Valid submissions stored safely, linked to the right widget and tenant.
+- [x] Cross-origin submissions work: CORS headers correct, preflight (`OPTIONS`) handled.
+
+  Tests (`tests/integration/submissions.test.ts`):
+
+  ```
+  CORS preflight (the browser asks before sending)
+    ✓ answers 204 for an allowed website, echoing its origin with the allowed method and headers
+    ✓ refuses a website that is not on the allowed list (403, no CORS headers)
+    ✓ allows any website when the owner left the list empty
+    ✓ returns 404 for a widget that does not exist
+  POST /submissions/:widgetId stores a valid submission
+    ✓ returns 201 with the CORS header and stores the row linked to the right widget and owner
+    ✓ refuses a POST from a website that is not allowed and stores nothing
+  owner sets the allowed websites on the widget
+    ✓ an owner can change the list later and it takes effect right away
+  ```
+
+  These tests fail if the protection is removed: with the allowed-list check made to always say yes, 3 of them failed.
+
+  curl against the running server:
+
+  ```
+  $ curl -i -X OPTIONS localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 -H 'Origin: https://sweetcrumbs.test' \
+      -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type,idempotency-key'
+  HTTP/1.1 204 No Content
+  Vary: Origin
+  Access-Control-Allow-Origin: https://sweetcrumbs.test
+  Access-Control-Allow-Methods: POST
+  Access-Control-Allow-Headers: Content-Type,Idempotency-Key
+  Access-Control-Max-Age: 600
+
+  $ curl -i -X OPTIONS localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 -H 'Origin: https://evil.test' -H 'Access-Control-Request-Method: POST'
+  HTTP/1.1 403 Forbidden
+  {"error":{"code":"ORIGIN_NOT_ALLOWED","message":"This website is not allowed to use this widget"}}
+
+  $ curl -i -X POST localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 -H 'Origin: https://sweetcrumbs.test' \
+      -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-key-0001' -d '{"data":{"email":"visitor@example.com"}}'
+  HTTP/1.1 201 Created
+  Access-Control-Allow-Origin: https://sweetcrumbs.test
+  {"submission":{"id":"2753b64f-3010-40d5-b964-1dd09297a8ea","createdAt":"2026-12-20T17:08:32.253Z"}}
+  ```
+- [x] All incoming input validated; malformed and oversized payloads rejected with appropriate 4xx codes and JSON errors.
+
+  ```
+  bad input gets a clean 4xx, never a 500
+    ✓ malformed JSON returns 400 MALFORMED_JSON (with CORS headers so the widget can read it)
+    ✓ a body over 10 KB returns 413 PAYLOAD_TOO_LARGE and stores nothing
+    ✓ a non-JSON body returns 415
+    ✓ returns 400 when the required email is missing
+    ✓ returns 400 when the required email is empty
+    ✓ returns 400 when the email is not an email
+    ✓ returns 400 when a value is not text
+    ✓ returns 400 when a value is too long
+    ✓ returns 400 when the phone is not a phone number
+    ✓ returns 400 when a field the widget does not have is sent
+    ✓ returns 400 when there is no data object
+    ✓ returns 400 when data is not an object
+    ✓ returns 400 when the body is a JSON array instead of an object
+  Idempotency-Key: a double click or retry is stored once
+    ✓ a badly formed key returns 400
+  ```
+
+  ```
+  $ curl -X POST localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 -H 'Content-Type: application/json' -d '{"data":'
+  {"error":{"code":"MALFORMED_JSON","message":"Request body is not valid JSON"}} [400]
+  $ curl -X POST localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 -H 'Content-Type: application/json' --data-binary @12kb.json
+  {"error":{"code":"PAYLOAD_TOO_LARGE","message":"Request body is too large"}} [413]
+  $ curl -X POST localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 -H 'Content-Type: application/json' -d '{"data":{"email":"nope","isAdmin":"yes"}}'
+  {"error":{"code":"VALIDATION_ERROR","message":"Submission is invalid","details":[{"field":"data.email","message":"Must be a valid email address"},{"field":"data.isAdmin","message":"This form has no such field"}]}} [400]
+  $ curl -X POST localhost:3000/submissions/does-not-exist -H 'Content-Type: application/json' -d '{"data":{"email":"a@b.co"}}'
+  {"error":{"code":"WIDGET_NOT_FOUND","message":"Widget not found"}} [404]
+  ```
+- [x] Valid submissions stored safely, linked to the right widget and tenant.
+
+  ```
+  POST /submissions/:widgetId stores a valid submission
+    ✓ returns 201 with the CORS header and stores the row linked to the right widget and owner
+    ✓ trims values and treats an empty optional field as not filled in
+    ✓ only returns the id and time, never the stored data or IP
+    ✓ returns 404 for a widget the owner switched off
+  Idempotency-Key: a double click or retry is stored once
+    ✓ a repeat with the same key and data returns the same submission and stores one row
+    ✓ the same data sent in a different key order still counts as a repeat
+    ✓ reusing a key with different data returns 422 and stores nothing new
+    ✓ two copies sent at the same instant are stored once
+    ✓ the same key on two different widgets does not clash
+    ✓ without a key, two sends are two rows
+  visitor IP address
+    ✓ ignores X-Forwarded-For by default, so a visitor cannot fake their IP
+    ✓ uses X-Forwarded-For when TRUST_PROXY says one proxy sits in front
+  ```
+
+  With the "two copies at the same instant" handling switched off, that test failed: the database's unique index refused the second insert and the visitor got a 500.
+
+  ```
+  $ curl -i -X POST localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 ... -H 'Idempotency-Key: demo-key-0001' -d '{"data":{"email":"visitor@example.com"}}'   # sent again
+  HTTP/1.1 201 Created
+  Idempotent-Replayed: true
+  {"submission":{"id":"2753b64f-3010-40d5-b964-1dd09297a8ea","createdAt":"2026-12-20T17:08:32.253Z"}}
+  $ curl -X POST localhost:3000/submissions/0998ad18-7a53-45a4-80a3-ce9781230212 ... -H 'Idempotency-Key: demo-key-0001' -d '{"data":{"email":"other@example.com"}}'
+  {"error":{"code":"IDEMPOTENCY_KEY_REUSED","message":"This Idempotency-Key was already used with different data"}} [422]
+
+  $ psql -c 'select s.id, s.data, s."ipAddress", s."idempotencyKey", w."ownerId" is not null as has_owner from "Submission" s join "Widget" w ...'
+                    id                  |               data               | ipAddress | idempotencyKey | has_owner
+  --------------------------------------+----------------------------------+-----------+----------------+-----------
+   2753b64f-3010-40d5-b964-1dd09297a8ea | {"email": "visitor@example.com"} | 127.0.0.1 | demo-key-0001  | t
+  (1 row)
+  ```
 
 ## Abuse protection
 

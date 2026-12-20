@@ -57,3 +57,25 @@ I work out the design myself first, in my Notion notes: who the actors are, the 
 **Deleting a widget deletes its submissions.** The first migration blocked deleting a widget that had submissions, which would have shown up as a 500. I chose cascade: it's the owner's own data, and if they want to keep it they can switch the widget off (`isActive: false`) instead of deleting it.
 
 **Where AI helped:** writing the schemas, service and tests. I chose cascade over a 409 after we talked through both options, and I asked for the "remove the protection and watch the tests fail" check.
+
+## Piece 3: The public submission endpoint
+
+**What I built:** `POST /submissions/:widgetId`, the endpoint the widget on a customer's website sends its form to. No login, open to the whole internet. It checks which website is calling (CORS), checks the data against that widget's own fields, and stores it once, even if the visitor double-clicks.
+
+**The widget id is in the URL, not the body.** Before a browser sends a cross-site POST with JSON, it first sends an `OPTIONS` "may I?" request, and that request has no body. If the widget id were only in the body, I couldn't look up which websites that widget allows when answering the preflight. With it in the URL, the preflight and the real POST go through the exact same checks.
+
+**Owners choose which websites may use a widget.** I added `allowedOrigins` to widgets. If the bakery lists `https://sweetcrumbs.com`, a form send from any other website gets a 403, and the browser never even sends the real request. An empty list means any website, which keeps setup easy. I store origins in one normal form (`https://SweetCrumbs.com/` becomes `https://sweetcrumbs.com`) so the comparison can't be dodged with capital letters or a trailing slash. I echo the caller's origin back instead of `*`, with `Vary: Origin`, so a cache never hands one site's answer to another.
+
+**What CORS doesn't do.** CORS is a rule browsers follow. curl or a bot script doesn't send an `Origin` header and doesn't care. So requests with no `Origin` are allowed through, and the real protection against those is rate limiting and the honeypot in the next piece. I wrote that down in the code so nobody mistakes CORS for security against scripts.
+
+**Each widget validates its own fields.** The rules are built from the widget's field list: required fields must be filled in, emails must look like emails, nothing longer than `maxLength`, and any field the widget doesn't have is refused. Values are trimmed, and an empty optional field counts as not filled in. Broken JSON is a 400, anything over 10 KB is a 413, a non-JSON body is a 415. None of these can turn into a 500.
+
+**Double clicks and retries are stored once (idempotency).** The widget will send a random `Idempotency-Key` header with each form send. If the same key arrives again with the same data, I return the first submission (with `Idempotent-Replayed: true`) and store nothing new. If the same key arrives with different data, that's a bug on the sender's side, so it gets a 422 instead of silently returning someone else's result. I compare the data with a fingerprint (a sha256 hash of the sorted fields), so the same fields in a different order still count as the same.
+
+**The tricky part: two copies at the same instant.** "Look up the key, and insert if it's new" has a gap: two requests can both look, both find nothing, and both insert. The real guard is a unique index on `(widgetId, idempotencyKey)` in Postgres, so only one insert can win. The loser gets a unique-violation error, which I catch, and then it answers with the winner's row. A test fires 5 copies at once and checks there's exactly one row and every response has the same id. I switched the catch off to make sure the test bites: one of the five requests got a 500.
+
+**Visitor IPs can't be faked.** Express can read the visitor's IP from the `X-Forwarded-For` header, but anyone can send that header. So by default it's ignored, and there's a `TRUST_PROXY` setting for when the API really runs behind one proxy. This matters even more in the next piece, because rate limits count per IP.
+
+**A tooling snag.** `prisma migrate dev` refused to run in my non-interactive terminal. Instead I generated the migration SQL with `prisma migrate diff` against a temporary shadow database, applied it with `prisma migrate deploy`, and ran `migrate diff` again to confirm the schema and migrations match exactly.
+
+**Where AI helped:** writing the middleware, the per-widget validation and the 38 tests. I asked for the "switch the protection off and watch the tests fail" checks again: removing the allowed-list check failed 3 tests, and removing the race handling failed the concurrency test.

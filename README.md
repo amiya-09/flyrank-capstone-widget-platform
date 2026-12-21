@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** feature-complete for the capstone brief. Every Definition-of-Done item is checked off with a real proof (test name and output, a curl transcript or a log line) in [EVIDENCE.md](EVIDENCE.md). How it was built, piece by piece, is in [BUILDLOG.md](BUILDLOG.md).
+> **Status:** feature-complete for the capstone brief. Every Definition-of-Done item is checked off with a real proof (test name and output, a curl transcript or a log line) in [EVIDENCE.md](EVIDENCE.md). How it was built, piece by piece, is in [BUILDLOG.md](BUILDLOG.md). The 6-minute demo and the six acceptance probes, step by step, are in [DEMO.md](DEMO.md).
 
 ## Architecture
 
@@ -114,6 +114,8 @@ The seed prints a login and two widget ids. It creates one owner, **Sweet Crumbs
    ```
 
 4. **Try to break it.** Send a broken body, a 20 KB body or eleven quick submissions to `POST /submissions/<id>`. You get a 400, a 413 and a 429, never a 500. Ask for the widget without a token, or with another owner's token, and you get a 401 and a 404.
+
+The full 6-minute demo, including taking a geo provider and the email down live, is in [DEMO.md](DEMO.md).
 
 Without Docker, start the demo website with `npm run customer-site`. It reads `CUSTOMER_SITE_PORT` and `API_BASE_URL` from your `.env`.
 
@@ -261,7 +263,14 @@ The visitor's IP is stored with the submission and is what the per-IP limit coun
 
 **Geo enrichment.** Provider A is ip-api.com, provider B is ipapi.co. Each gets `GEO_TIMEOUT_MS` (1.5 s) to answer; down, slow, an error answer or "over the limit" all count as a failure, and the next provider is tried. A provider that failed is skipped for `GEO_COOLDOWN_MS` (30 s). If none answers, the submission is saved without a location: a geo problem never loses a signup. Private and local IPs (`127.0.0.1`, `192.168.x.x`, `10.x`, `::1`, ...) are never sent to a provider. Each failure logs one line without the visitor IP, for example `geo: ip-api.com failed (timeout), trying ipapi.co`.
 
-**Confirmation email (background job).** Each saved submission has a row in the `Job` table. A worker inside the API checks for due jobs every `JOB_POLL_INTERVAL_MS` (2 s), claiming them with `FOR UPDATE SKIP LOCKED` so two workers never take the same job. It sends a thank-you email to the address in the form's first email field. If sending fails, the job is retried after 10 s, then 60 s; after 3 failed tries it is marked failed. The submission is never touched by any of this: only its `notificationStatus` changes (`pending`, `sent`, `failed`, or `skipped` when the form has no email field). With `EMAIL_MODE=console` (the default, $0) the email is a log line with the address masked, like `email: sent to v***@example.com subject="..." key=confirmation-email-<job id>`; `EMAIL_MODE=fail` makes every send fail, to demo the retries.
+**Demo switches** (both empty by default, see [DEMO.md](DEMO.md)):
+
+- `GEO_PROVIDERS_DOWN=ip-api.com` makes that provider fail as if the service were down, so the fallback can be shown live (`GEO_PROVIDERS_DOWN=ip-api.com docker compose up -d api` restarts only the API). Both names (`ip-api.com,ipapi.co`) means no location at all. A typo in a name stops the API from starting, so a switch can never silently do nothing.
+- `GEO_DEMO_PUBLIC_IP=<a public IP>`: on a laptop every visitor IP is local, and local IPs are never looked up. With this set, a local visitor is looked up as that public IP instead. The real visitor IP is still the one stored and rate-limited. Local demos only.
+
+When a switch is on, the API says so in its first log lines (`demo: ...`), so nobody forgets one.
+
+**Confirmation email (background job).** Each saved submission has a row in the `Job` table. A worker inside the API checks for due jobs every `JOB_POLL_INTERVAL_MS` (2 s), claiming them with `FOR UPDATE SKIP LOCKED` so two workers never take the same job. It sends a thank-you email to the address in the form's first email field. If sending fails, the job is retried after 10 s, then 60 s; after 3 failed tries it is marked failed. The submission is never touched by any of this: only its `notificationStatus` changes (`pending`, `sent`, `failed`, or `skipped` when the form has no email field). With `EMAIL_MODE=console` (the default, $0) the email is a log line with the address masked, like `email: sent to v***@example.com subject="..." key=confirmation-email-<job id>`; `EMAIL_MODE=fail` makes every send fail, to demo the retries (`EMAIL_MODE=fail docker compose up -d api`).
 
 Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429 carries CORS headers so the widget can read it and show a message.
 

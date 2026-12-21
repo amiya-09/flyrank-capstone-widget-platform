@@ -351,7 +351,76 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
    visitor1@example.com | 81.2.69.142 |         |      |
    visitor2@example.com | 81.2.69.142 |         |      |
   ```
-- [ ] A failing confirmation email / webhook does not prevent the submission from being stored.
+- [x] A failing confirmation email / webhook does not prevent the submission from being stored.
+
+  The email is a background job: the submission and its job row are saved together, the visitor gets 201 straight away, and a worker sends the email later with retries (10 s, 60 s, then give up after 3 tries). Only `notificationStatus` ever changes.
+
+  Tests (`tests/integration/jobs.test.ts`):
+
+  ```
+  saving a submission queues its email
+    ✓ stores the submission with notificationStatus pending and one pending job, before any email is sent
+    ✓ a repeat with the same Idempotency-Key does not queue a second email
+    ✓ honeypot hits and invalid submissions queue nothing
+  the worker sends the email
+    ✓ sends to the address from the form and marks the submission sent
+    ✓ a form without an email field is marked skipped and nothing is sent
+  a failing email never affects the submission
+    ✓ email down: the submission is stored (201) and the job is retried later, 10 s first
+    ✓ a job that is not due yet is left alone
+    ✓ after 3 failed tries it gives up: job failed, notificationStatus failed, submission still there
+    ✓ email comes back: fails once, then is sent on the retry
+    ✓ a bug in one job does not stop the others in the same pass
+  several workers
+    ✓ four workers running at the same time never send the same email twice (SKIP LOCKED)
+    ✓ a job left "running" by a crashed worker is picked up again after the lock goes stale
+    ✓ a job another worker claimed a moment ago is left alone
+  ```
+
+  These tests fail if the protection is removed: without `FOR UPDATE SKIP LOCKED`, the four-worker test failed in 3 of 3 runs (jobs ran twice). Without the "give up" status update, 1 test failed.
+
+  Every try of the same email carries the same idempotency key, so a provider that supports keys can drop a duplicate send after a crash:
+
+  ```
+    ✓ every try of the same email carries the same idempotency key (the job id), so a provider can drop duplicates
+  ```
+
+  With the key changed to include the attempt number, that test failed.
+
+  Real server with `EMAIL_MODE=fail` (every send fails):
+
+  ```
+  $ curl -X POST localhost:3000/submissions/a4a8d1a1-cef5-4a22-aa93-895e6b8e0a96 -H 'Content-Type: application/json' -d '{"data":{"email":"visitor@example.com"}}'
+  {"submission":{"id":"e6d4fb46-6934-4f7d-b4ae-de3ac2cb074f","createdAt":"2026-12-21T05:34:39.074Z"}} [201] in 0.014422s
+  ```
+
+  Server log:
+
+  ```
+  job 94071457-ba5b-4253-9e01-0f5122706bcd confirmation_email: failed (attempt 1/3): email provider unavailable (EMAIL_MODE=fail); retrying in 10s
+  job 94071457-ba5b-4253-9e01-0f5122706bcd confirmation_email: failed (attempt 2/3): email provider unavailable (EMAIL_MODE=fail); retrying in 60s
+  job 94071457-ba5b-4253-9e01-0f5122706bcd confirmation_email: failed (attempt 3/3): email provider unavailable (EMAIL_MODE=fail); giving up
+  ```
+
+  The submission is still stored after all three failures:
+
+  ```
+          email        | notificationStatus |  job   | attempts |                  lastError
+  ---------------------+--------------------+--------+----------+----------------------------------------------
+   visitor@example.com | failed             | failed |        3 | email provider unavailable (EMAIL_MODE=fail)
+  ```
+
+  With the default `EMAIL_MODE=console`, the next submission was sent on the first try:
+
+  ```
+  email: sent to r***@example.com subject="Thanks for signing up: Get 10% off"
+  job 588f21b5-b2c4-4483-a3a5-ca66d9f3de4b confirmation_email: done (attempt 1/3)
+
+          email        | notificationStatus |  job   | attempts
+  ---------------------+--------------------+--------+----------
+   visitor@example.com | failed             | failed |        3
+   riya@example.com    | sent               | done   |        1
+  ```
 
 ## Tests & documentation
 

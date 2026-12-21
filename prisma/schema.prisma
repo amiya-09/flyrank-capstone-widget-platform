@@ -45,25 +45,65 @@ model Widget {
 }
 
 model Submission {
-  id             String   @id @default(uuid())
-  widgetId       String
+  id                 String             @id @default(uuid())
+  widgetId           String
   // Deleting a widget deletes its submissions too (the owner's own data, the owner's choice).
-  widget         Widget   @relation(fields: [widgetId], references: [id], onDelete: Cascade)
-  data           Json
-  ipAddress      String
+  widget             Widget             @relation(fields: [widgetId], references: [id], onDelete: Cascade)
+  data               Json
+  ipAddress          String
   // Filled by the geo lookup (piece 5). Null when no provider could answer: we save anyway.
-  country        String?
-  city           String?
+  country            String?
+  city               String?
   // Which provider answered ("ip-api.com" or "ipapi.co"), or null if none did.
-  geoSource      String?
+  geoSource          String?
   // Sent by the widget script with each form send, so a double click or a retry is stored once.
-  idempotencyKey String?
+  idempotencyKey     String?
   // Fingerprint of the submitted data, to spot the same key reused with different data.
-  requestHash    String?
-  createdAt      DateTime @default(now())
+  requestHash        String?
+  // Confirmation email progress (piece 6). Never blocks the submission itself.
+  notificationStatus NotificationStatus @default(pending)
+  jobs               Job[]
+  createdAt          DateTime           @default(now())
 
   // One row per key per widget. Rows without a key don't clash (NULLs are distinct in Postgres).
   @@unique([widgetId, idempotencyKey])
   // The dashboard reads "this widget's submissions, newest first" and counts over time.
   @@index([widgetId, createdAt])
+}
+
+enum NotificationStatus {
+  pending // email job queued, not sent yet (or waiting to retry)
+  sent
+  failed // gave up after the last retry
+  skipped // the form has no email field, nobody to write to
+}
+
+enum JobStatus {
+  pending // waiting for runAt
+  running // a worker has claimed it
+  done
+  failed // gave up after maxAttempts
+}
+
+// A to-do list for slow or unreliable work (like sending email), kept in Postgres.
+// A job row is written in the same transaction as the submission, so a saved submission
+// always has its job; a worker picks due jobs with FOR UPDATE SKIP LOCKED.
+model Job {
+  id           String     @id @default(uuid())
+  type         String // e.g. "confirmation_email"
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  status       JobStatus  @default(pending)
+  attempts     Int        @default(0)
+  // Not before this time (pushed later after each failure: the retry backoff).
+  runAt        DateTime   @default(now())
+  // When a worker claimed it; a "running" job locked too long ago is picked up again.
+  lockedAt     DateTime?
+  lastError    String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @default(now()) @updatedAt
+
+  // The worker's query: "pending jobs that are due, oldest first".
+  @@index([status, runAt])
+  @@index([submissionId])
 }

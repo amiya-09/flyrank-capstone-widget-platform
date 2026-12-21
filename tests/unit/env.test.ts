@@ -73,3 +73,15 @@ describe('geo settings', () => {
     expect(() => loadEnv({ ...valid, GEO_TIMEOUT_MS: '60000' })).toThrow(/GEO_TIMEOUT_MS/);
   });
 });
+
+describe('email settings', () => {
+  it('default to the console sender and a 2 s poll', () => {
+    const env = loadEnv(valid);
+    expect(env.EMAIL_MODE).toBe('console');
+    expect(env.JOB_POLL_INTERVAL_MS).toBe(2000);
+  });
+
+  it('refuse an unknown EMAIL_MODE', () => {
+    expect(() => loadEnv({ ...valid, EMAIL_MODE: 'smtp' })).toThrow(/EMAIL_MODE/);
+  });
+});

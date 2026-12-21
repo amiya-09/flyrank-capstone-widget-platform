@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), and geo enrichment with a fallback provider. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, and the confirmation email as a background job with retries. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -132,11 +132,13 @@ Checks, in order:
 7. `data` matches this widget's fields: required fields present, emails look like emails, phone numbers look like phone numbers, nothing over `maxLength`, no unknown fields. Otherwise 400 `VALIDATION_ERROR` with `details`.
 8. Optional `Idempotency-Key` header (8 to 100 characters of letters, numbers, `-_:.`). Sending the same key and data again returns the first submission with `Idempotent-Replayed: true` and stores nothing new. The same key with different data gives 422 `IDEMPOTENCY_KEY_REUSED`. A badly formed key gives 400 `INVALID_IDEMPOTENCY_KEY`.
 9. Geo lookup: country and city from the visitor IP, from ip-api.com, or ipapi.co if that fails, or neither (saved with `country`, `city` and `geoSource` null). Never blocks the save. Repeats, honeypot hits and invalid sends never cost a lookup.
-10. Store the submission.
+10. Store the submission together with its confirmation-email job (one transaction). The visitor gets the 201 now; the email is sent later by the background worker.
 
 The visitor's IP is stored with the submission and is what the per-IP limit counts. By default `X-Forwarded-For` is ignored, so it can't be faked; set `TRUST_PROXY=1` only when the API runs behind one real proxy.
 
 **Geo enrichment.** Provider A is ip-api.com, provider B is ipapi.co. Each gets `GEO_TIMEOUT_MS` (1.5 s) to answer; down, slow, an error answer or "over the limit" all count as a failure, and the next provider is tried. A provider that failed is skipped for `GEO_COOLDOWN_MS` (30 s). If none answers, the submission is saved without a location: a geo problem never loses a signup. Private and local IPs (`127.0.0.1`, `192.168.x.x`, `10.x`, `::1`, ...) are never sent to a provider. Each failure logs one line without the visitor IP, for example `geo: ip-api.com failed (timeout), trying ipapi.co`.
+
+**Confirmation email (background job).** Each saved submission has a row in the `Job` table. A worker inside the API checks for due jobs every `JOB_POLL_INTERVAL_MS` (2 s), claiming them with `FOR UPDATE SKIP LOCKED` so two workers never take the same job. It sends a thank-you email to the address in the form's first email field. If sending fails, the job is retried after 10 s, then 60 s; after 3 failed tries it is marked failed. The submission is never touched by any of this: only its `notificationStatus` changes (`pending`, `sent`, `failed`, or `skipped` when the form has no email field). With `EMAIL_MODE=console` (the default, $0) the email is a log line with the address masked, like `email: sent to v***@example.com subject="..." key=confirmation-email-<job id>`; `EMAIL_MODE=fail` makes every send fail, to demo the retries.
 
 Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429 carries CORS headers so the widget can read it and show a message.
 
@@ -151,6 +153,8 @@ Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429
 - **Rate limit counters live in memory.** They reset when the API restarts, and two API servers would each keep their own count. That's fine for one server; with several, the limiter would use a shared store such as Redis.
 - **Geo lookups happen before the save.** The worst case adds about 3 seconds (both providers timing out once); after that the cool-down skips them. Moving the lookup to a background job would keep the reply instant, at the cost of rows briefly having no location.
 - **ip-api.com's free tier is plain HTTP and 45 lookups a minute; ipapi.co's free tier has a daily cap.** Fine for a demo, not for real traffic. A paid plan or a local GeoIP database would replace them behind the same `GeoProvider` interface.
+- **Email is at least once on our side.** If the API crashes after sending an email but before marking the job done, the job is picked up again after 5 minutes. Our database can't know whether that email went out, so it is sent again. To stop the visitor getting it twice, every try of the same email carries the same `idempotencyKey` (`confirmation-email-<job id>`). A provider that supports idempotency keys, such as [Resend](https://resend.com/docs/api-reference/emails/send-email) (24-hour window, longer than our ~6 minutes of retries), drops the repeat. The console sender only prints the key, so with it the duplicate is still possible.
+- **The worker runs inside the API process, and email is only a log line.** A separate worker process and a real provider (SMTP, Mailpit) would plug in behind the same `EmailSender` interface.
 - **The honeypot only stops simple bots.** A bot that renders the page like a browser can leave the hidden field empty. Rate limits still cap it; a stronger option would be a signed, time-stamped form token.
 
 ## Project layout
@@ -165,6 +169,9 @@ src/
   repositories/       the only code that talks to the database
   services/           business rules (e.g. auth.service.ts)
   validation/         Zod schemas for request bodies
+  jobs/               the background job worker (claims due jobs, retries with backoff)
+  email/              EmailSender interface and the console sender
+  geo/                GeoProvider interface, the two providers and the fallback chain
   routes/
     health.routes.ts  GET /health
     admin/            owner routes (auth.routes.ts; login check applied here)

@@ -22,6 +22,10 @@ const envSchema = z.object({
   // Geo lookup: how long each provider gets (ms), and how long to skip a provider after it fails.
   GEO_TIMEOUT_MS: z.coerce.number().int().min(100).max(10_000).default(1500),
   GEO_COOLDOWN_MS: z.coerce.number().int().min(0).default(30_000),
+  // Confirmation email: "console" writes it to the log ($0). "fail" makes every send fail (for demos).
+  EMAIL_MODE: z.enum(['console', 'fail']).default('console'),
+  // How often the background worker checks for due jobs.
+  JOB_POLL_INTERVAL_MS: z.coerce.number().int().min(100).default(2000),
   // Signs owner login tokens. Anyone who knows it can forge a login, so it must be long and secret.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   // How long a login token stays valid, in seconds (default 1 hour).

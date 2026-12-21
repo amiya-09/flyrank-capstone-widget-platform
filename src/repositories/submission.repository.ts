@@ -19,7 +19,10 @@ export interface SubmissionRepository {
 
 export function createSubmissionRepository(prisma: PrismaClient): SubmissionRepository {
   return {
-    create: (data) => prisma.submission.create({ data }),
+    // The submission and its confirmation-email job are written together (one transaction):
+    // there is never a saved submission without its job, or a job without its submission.
+    create: (data) =>
+      prisma.submission.create({ data: { ...data, jobs: { create: { type: 'confirmation_email' } } } }),
     findByIdempotencyKey: (widgetId, idempotencyKey) =>
       prisma.submission.findUnique({ where: { widgetId_idempotencyKey: { widgetId, idempotencyKey } } }),
   };

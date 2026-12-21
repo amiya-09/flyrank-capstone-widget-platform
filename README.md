@@ -115,7 +115,7 @@ The seed prints a login and two widget ids. It creates one owner, **Sweet Crumbs
 
 4. **Try to break it.** Send a broken body, a 20 KB body or eleven quick submissions to `POST /submissions/<id>`. You get a 400, a 413 and a 429, never a 500. Ask for the widget without a token, or with another owner's token, and you get a 401 and a 404.
 
-Without Docker, start the demo website with `npm run customer-site` (it uses `CUSTOMER_SITE_PORT` and `API_BASE_URL` from `.env.example`).
+Without Docker, start the demo website with `npm run customer-site`. It reads `CUSTOMER_SITE_PORT` and `API_BASE_URL` from your `.env`.
 
 ## Local development
 

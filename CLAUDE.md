@@ -75,6 +75,7 @@ npm test                    # Jest: unit + integration (needs Postgres and TEST_
 npx jest --selectProjects unit   # only the tests that need no database
 npx jest --selectProjects browser  # real Chromium on the demo customer site (npx playwright install chromium once)
 npm run customer-site       # demo customer website on :4000 (open /?widget=<id>)
+npm run seed                # demo owner (demo@sweetcrumbs.test), 2 widgets, 12 submissions; safe to re-run
 npm run typecheck           # strict TypeScript check (src + tests)
 npm run build               # compile to dist/
 npm run db:migrate          # apply migrations (prisma migrate deploy)

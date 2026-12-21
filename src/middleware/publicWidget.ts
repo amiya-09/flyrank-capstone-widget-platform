@@ -53,3 +53,12 @@ export const widgetCors: RequestHandler = cors({
   maxAge: 600,
   optionsSuccessStatus: 204,
 });
+
+// CORS for reading a widget's public config. A plain GET with no custom headers, so the
+// browser sends no preflight; the header just lets the widget's script read the answer.
+export const configCors: RequestHandler = cors({
+  origin: true,
+  methods: ['GET'],
+  maxAge: 600,
+  optionsSuccessStatus: 204,
+});

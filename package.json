@@ -11,7 +11,8 @@
     "test": "jest",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "seed": "ts-node --transpile-only src/seed/run.ts"
   },
   "keywords": [],
   "author": "Amiya Singh",

@@ -1,9 +1,11 @@
-# Manifest for the capstone evaluator. Updated as features land.
+# Manifest for the capstone evaluator.
 name: flyrank-capstone-widget-platform
 run: "[ -f .env ] || cp .env.example .env; docker compose up --build"
-seed: "" # added with the demo data piece
+# Run after "run" is up. Prints the demo login (demo@sweetcrumbs.test / sweetcrumbs-demo-1) and two widget ids.
+# Outside Docker: npm run seed
+seed: docker compose exec -T api node dist/seed/run.js
 # Tests need Postgres (docker compose up -d db) and, once, Playwright's Chromium for the browser tests.
-test: npx playwright install chromium && npm test
+test: npm ci && npx playwright install chromium && npm test
 base_url: http://localhost:3000
 # Demo customer website on a second origin (started by docker compose): http://localhost:4000/?widget={widgetId}
 endpoints:

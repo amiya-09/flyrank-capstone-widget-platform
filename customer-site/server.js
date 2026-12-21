@@ -4,7 +4,7 @@
 //
 //   node customer-site/server.js            then open http://localhost:4000/?widget=<widget id>
 //
-// Settings (environment variables):
+// Settings (environment variables, or the project's .env file):
 //   CUSTOMER_SITE_PORT  port to listen on (default 4000)
 //   API_BASE_URL        where the browser reaches our API (default http://localhost:3000)
 //   WIDGET_ID           widget to show when the URL has no ?widget= (optional)
@@ -73,6 +73,10 @@ function createCustomerSite(options) {
 module.exports = { createCustomerSite, renderPage };
 
 if (require.main === module) {
+  // Read the project's .env when there is one (npm run customer-site), like the API does.
+  // Variables already set (for example by docker compose) win over the file.
+  const envFile = require('node:path').join(__dirname, '..', '.env');
+  if (require('node:fs').existsSync(envFile)) process.loadEnvFile(envFile);
   const port = Number(process.env.CUSTOMER_SITE_PORT || 4000);
   const apiBaseUrl = process.env.API_BASE_URL || 'http://localhost:3000';
   createCustomerSite({ apiBaseUrl, widgetId: process.env.WIDGET_ID }).listen(port, () => {

@@ -26,3 +26,11 @@ endpoints:
     path: /submissions/{widgetId}
     note: 'public; body {"data": {...widget fields}}; optional Idempotency-Key header'
     expect: 201
+  - method: GET
+    path: /widgets/{widgetId}/submissions
+    note: 'owner only (Authorization: Bearer <token>); newest first, ?limit=1..100&cursor=<nextCursor>; 401 without a token, 404 for another owner''s widget'
+    expect: 200
+  - method: GET
+    path: /dashboard/stats
+    note: 'owner only (Authorization: Bearer <token>); ?days=7..90 (default 30): totals, per day, per widget, countries, email results'
+    expect: 200

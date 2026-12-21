@@ -250,3 +250,36 @@ The 429 one is a nice lesson. Without CORS headers the browser hides the answer 
 **The cost.** The browser test needs Playwright and a Chromium download of about 150 MB, once (`npx playwright install chromium`). I kept it inside `npm test` because the brief lists widget rendering among the required tests. Without the browser, `npx jest --selectProjects unit integration` still runs everything else.
 
 **Where AI helped:** writing the bakery server and the seven browser tests. I chose to keep the browser test in `npm test`, and I asked for the "save it, then lose the answer" version of the duplicate test and for the six mutation checks.
+
+## Piece 9: The owner dashboard
+
+**What I built:** the two routes where a bakery owner finally sees their signups. `GET /widgets/:id/submissions` lists one widget's signups. `GET /dashboard/stats` gives the numbers across all their widgets. This also finishes the tenant isolation proof. Widgets were proven in piece 2, and now submissions are too.
+
+**The list.** Newest first, 20 per page by default, up to 100. Each signup shows:
+
+- what the visitor typed
+- when it came in
+- country, city and which geo provider answered
+- the confirmation email status
+
+I left the visitor IP out. The owner doesn't need it, and the less personal data we hand out, the better.
+
+**Why a cursor instead of page numbers.** With `?page=2`, the database skips the first 20 rows and returns the next 20. If a new signup arrives while the owner is reading page 1, everything shifts down by one, and the first row of page 2 is a row they already saw. So instead, each page ends with a `nextCursor`, which is the time and id of the last signup on the page. The next page simply asks for "older than that one". New signups land at the top and can't push anything around. A test adds a signup between two page loads and checks that page 2 is exactly what it should be.
+
+The id matters too. Two submissions can arrive in the same millisecond. If the cursor only held the time, "older than 08:00:00.000" would skip the other rows from that same millisecond. A test with three submissions at exactly the same moment caught this: when I took the id tie-break out, one row went missing.
+
+**The stats.** For the last 7 to 90 days (default 30), counted in whole UTC days:
+
+- totals, all time and in the period
+- one number per day, with empty days filled in as 0 so a chart has no holes
+- per widget, including widgets with no signups yet
+- the top 10 countries
+- how many confirmation emails were sent, failed, skipped or are still pending
+
+It's five small SQL queries, and every one joins to the widget and filters by the owner id from the token. The tests use a fixed clock, so "today" is always 21 December and the day buckets are exact. One test puts submissions at 23:59:59 and at 00:00:00 to check they land on the right side of midnight.
+
+**Isolation, layered.** Listing submissions checks twice. First the service asks "is this widget mine?" and answers 404 if not. Then the list query itself also filters by the owner. When I removed only the first check, the rival didn't get anyone's data, just an empty list with a 200. That's the second layer doing its job, but the answer was wrong (it should be 404), and 3 tests caught it. Removing both layers failed 4 tests. Removing the owner filter from the stats failed the "rival sees zeros" test. `?ownerId=` in the query string is refused with a 400, so the owner can only ever come from the token.
+
+**Honest limit.** The stats are computed fresh on every request. That's fine for thousands of signups. At millions, I'd keep daily totals in a summary table updated as signups arrive.
+
+**Where AI helped:** writing the repository SQL, the cursor code and the 27 new tests. I chose cursor paging over page numbers and leaving the IP out, and I asked for the "two submissions in the same millisecond" test and the mutation checks.

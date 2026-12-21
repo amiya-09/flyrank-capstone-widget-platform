@@ -38,9 +38,9 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
   $ curl -X DELETE localhost:3000/widgets/1538398c-dc8a-4a09-b9af-779ccf5aee54 -H "Authorization: Bearer $TOKEN"
     HTTP 204
   ```
-- [ ] Multi-tenant isolation proven: tenant A cannot read or modify tenant B's widgets or submissions.
+- [x] Multi-tenant isolation proven: tenant A cannot read or modify tenant B's widgets or submissions.
 
-  **Widgets: proven.** Submissions: comes with the dashboard API.
+  **Widgets.** Tests in `tests/integration/widgets.test.ts`:
 
   ```
   tenant isolation: one owner can never touch another owner's widgets
@@ -57,6 +57,42 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
   ```
 
   These tests fail if the protection is removed: with `ownerId` taken out of the repository's `WHERE` clauses, 5 of them failed.
+
+  **Submissions.** Tests in `tests/integration/dashboard.test.ts`. The owner dashboard is the only way to read submissions:
+
+  ```
+  every dashboard route needs a login
+    ✓ GET /widgets/some-id/submissions returns 401 without a token
+    ✓ GET /dashboard/stats returns 401 without a token
+  tenant isolation: one owner never sees another owner's submissions
+    ✓ listing someone else's widget's submissions returns 404, not 403
+    ✓ someone else's widget and a missing widget give the exact same answer
+    ✓ the other owner's stats never count someone else's submissions
+    ✓ a cursor from my own list never opens up another owner's widget
+  GET /dashboard/stats
+    ✓ returns a JSON 400 for ?ownerId=someone-else
+  ```
+
+  These tests fail if the protection is removed:
+
+  | What I broke | Result |
+  |---|---|
+  | no "is this my widget?" check | 3 failed |
+  | that check plus the owner filter in the list query | 4 failed |
+  | the owner filter in the stats queries | 1 failed |
+
+  curl against the running server, with two owners. Bakery owns the widget and has 3 signups:
+
+  ```
+  $ curl "localhost:3077/widgets/$W/submissions?limit=2" -H "Authorization: Bearer $BAKERY_TOKEN"
+  {"submissions":[{"id":"80e2aacd-...","createdAt":"2026-12-21T13:53:03.311Z","data":{"email":"lee@example.com"},"country":null,"city":null,"geoSource":null,"notificationStatus":"sent"},{"id":"01e71be8-...","data":{"email":"sam@example.com"},...}],"nextCursor":"eyJ0IjoiMjAyNi0xMi0yMVQxMzo1MzowMy4zMDBaIiwi..."}
+
+  $ curl "localhost:3077/widgets/$W/submissions" -H "Authorization: Bearer $RIVAL_TOKEN"
+  {"error":{"code":"WIDGET_NOT_FOUND","message":"Widget not found"}}  HTTP 404
+
+  $ curl "localhost:3077/dashboard/stats?days=7" -H "Authorization: Bearer $RIVAL_TOKEN"
+  {"totals":{"allTime":0,"inPeriod":0},"perWidget":[],"countries":[],"emails":{"pending":0,"sent":0,"failed":0,"skipped":0}}
+  ```
 
   ```
   $ curl localhost:3000/widgets/1538398c-dc8a-4a09-b9af-779ccf5aee54 -H "Authorization: Bearer $RIVAL_TOKEN"

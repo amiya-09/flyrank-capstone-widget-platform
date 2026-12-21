@@ -78,9 +78,92 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
 ## Widget delivery
 
-- [ ] Public config endpoint serves a small payload with correct HTTP cache headers.
-- [ ] Widget JavaScript is served as a versioned bundle (new version = new URL or cache-bust).
+- [x] Public config endpoint serves a small payload with correct HTTP cache headers.
+
+  Tests (`tests/integration/widgetDelivery.test.ts`):
+
+  ```
+  GET /widgets/:id/config (public, cached)
+    ✓ returns what the widget needs to draw itself, with no login
+    ✓ never includes owner data or private settings
+    ✓ may be cached for 60 seconds and reused while it refreshes
+    ✓ answers 304 with no body when the browser already has the current copy
+    ✓ a change by the owner gives a new ETag, so the old copy is not reused
+    ✓ returns a JSON 404 for an id that does not exist
+    ✓ returns a JSON 404 for a junk id
+    ✓ returns 404 once the owner switches the widget off, and again once it is deleted
+    ✓ lets any website read it when the owner has not restricted origins
+    ✓ only answers the allowed websites when the owner restricted origins
+  ```
+
+  These tests fail if the protection is removed: without the `Cache-Control` line 2 failed; sending the raw widget row instead of the allow-listed config 2 failed; without the origin check 1 failed.
+
+  curl against the running server (the payload is 544 bytes):
+
+  ```
+  $ curl -i localhost:3077/widgets/101c4a3a-.../config -H 'Origin: http://localhost:5077'
+  HTTP/1.1 200 OK
+  Vary: Origin
+  Access-Control-Allow-Origin: http://localhost:5077
+  Cache-Control: public, max-age=60, stale-while-revalidate=300
+  ETag: W/"220-UNGNgJD2Bg1Kz1eeSBp8EXF6DR8"
+  {"widget":{"id":"101c4a3a-...","type":"signup_form","title":"Get 10% off <b>your</b> first order!","description":"One email a week.","buttonText":"Subscribe","fields":[...],"displayOptions":{"position":"inline","primaryColor":"#e11d48","successMessage":"Thanks! You're on the list."}},"submitPath":"/submissions/101c4a3a-..."}
+
+  $ curl -i localhost:3077/widgets/101c4a3a-.../config -H 'If-None-Match: W/"220-UNGNgJD2Bg1Kz1eeSBp8EXF6DR8"'
+  HTTP/1.1 304 Not Modified
+
+  $ curl localhost:3077/widgets/101c4a3a-.../config -H 'Origin: https://evil.test'
+  {"error":{"code":"ORIGIN_NOT_ALLOWED","message":"This website is not allowed to use this widget"}}  HTTP 403
+  ```
+- [x] Widget JavaScript is served as a versioned bundle (new version = new URL or cache-bust).
+
+  Tests (`tests/unit/widgetScript.test.ts`, plus the snippet test in `widgetDelivery.test.ts`):
+
+  ```
+  widget versions
+    ✓ the version is the first 12 hex characters of the code fingerprint
+    ✓ the same code always gets the same version, changed code gets a new one
+    ✓ the real widget is read from widget/widget.js and is valid JavaScript
+  GET /widget.js (the loader the snippet points at)
+    ✓ is JavaScript, cached for 5 minutes, and points to the current versioned widget
+    ✓ a new release changes the loader, so websites move to the new widget without a new snippet
+    ✓ answers 304 when the browser already has this loader
+  GET /widget/:version/widget.js (the widget itself)
+    ✓ serves the current version, cached for a year as immutable
+    ✓ sends an old version to the current one (not cached), so a stale loader still works
+    ✓ returns a JSON 404 for the made-up version latest
+    ✓ returns a JSON 404 for the made-up version ../../etc
+    ✓ returns a JSON 404 for the made-up version ABCDEF123456
+    ✓ returns a JSON 404 for the made-up version 0123456789abcdef
+  what the loader does on a page
+    ✓ adds a box after each snippet, queues each widget, and loads the widget script once
+    ✓ does nothing but warn when the snippet has no ?id=
+  the embed snippet and the script behind it
+    ✓ the snippet's script URL serves the loader, which points to the versioned widget
+  ```
+
+  These tests fail if the protection is removed: giving every well-formed version the one-year cache made 1 fail, and caching the loader for a year made 1 fail.
+
+  A real release on the running server. I changed one line of CSS in `widget/widget.js` and restarted:
+
+  ```
+  $ curl -i 'localhost:3077/widget.js?id=101c4a3a-...'
+  HTTP/1.1 200 OK
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=300
+  points to /widget/0422d39da677/widget.js
+
+  $ curl -i localhost:3077/widget/0422d39da677/widget.js
+  HTTP/1.1 200 OK
+  Cache-Control: public, max-age=31536000, immutable
+
+  (after the change and a restart)
+  loader now points to: /widget/83a808b4665b/widget.js
+  old 0422d39da677 -> 302 http://localhost:3077/widget/83a808b4665b/widget.js
+  ```
 - [ ] The widget renders on a page served from a different origin than the API.
+
+  Checked by hand in this piece: a page on `http://localhost:5077` with the snippet, the API on `http://localhost:3077`, opened in headless Chromium. The form rendered and the signup was saved once. The automated test with its own customer page comes in the next piece, and this box is ticked then.
 
 ## Public submission API
 

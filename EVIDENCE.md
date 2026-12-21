@@ -663,3 +663,75 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
   ```
 
   Not proven here: `docker compose up --build` itself. This machine has no Docker daemon, so the compose file was only checked with `docker compose config` (valid). The steps it runs (migrate, `node dist/server.js`, `node dist/seed/run.js`) were each run directly above.
+
+## Acceptance probes (brief § 12), rehearsed
+
+Not Definition-of-Done boxes, but the evaluator runs them, so here is each one against the running API. This is the [DEMO.md](DEMO.md) script, run end to end without Docker on the build machine. The API was restarted by hand with each switch (the Docker version is `docker compose up -d api`). The two geo services were local stand-ins answering in their real formats, because the build machine can't reach the internet; the real provider code made the calls. `GEO_DEMO_PUBLIC_IP` was set, because every visitor in a rehearsal is local. I ran the script five times; the first run caught two mistakes in my rehearsal script (see BUILDLOG), the other four gave the same results. Everything below is from one run, the last.
+
+```
+== 1: create a widget, get the snippet
+"<script src=\"http://localhost:3000/widget.js?id=9ea0ed3a-...\" async></script>"
+== 2+3 (probe 1): sign up on the bakery page (localhost:4000) in headless Chromium, then the dashboard
+browser: POST 201, page says "Thanks! You're on the list."
+  "country": "India", "city": "Jaipur", "geoSource": "ip-api.com", "notificationStatus": "sent"
+== 4 (probes 2, 3, 6)
+{"error":{"code":"VALIDATION_ERROR","message":"Submission is invalid","details":[{"field":"data.email","message":"Must be a valid email address"}]}} [400]
+{"error":{"code":"MALFORMED_JSON","message":"Request body is not valid JSON"}} [400]
+{"error":{"code":"PAYLOAD_TOO_LARGE","message":"Request body is too large"}} [413]
+HTTP/1.1 403 Forbidden                      <- preflight from https://evil.example, no access-control-allow-origin
+{"submission":{"id":"05fe55fd-...","createdAt":"..."}} [201]     <- honeypot filled: looks real, nothing stored
+201 201 201 201 201 429 429 429 429 429 429 429                  <- burst (the requests above count too)
+{"status":"ok","database":"up"}                                  <- right after: the API still serves
+200                                                              <- owner route
+{"submission":{"id":"4480aa76-...","createdAt":"..."}} [201]     <- a different visitor IP (the machine's network address)
+== 5 (probe 4)
+api up (GEO_PROVIDERS_DOWN=ip-api.com)
+browser: POST 201, page says "Thanks! You're on the list."
+  "country": "India", "city": "Jaipur", "geoSource": "ipapi.co"
+api up (GEO_PROVIDERS_DOWN=ip-api.com,ipapi.co)
+browser: POST 201, page says "Thanks! You're on the list."
+  "country": null, "geoSource": null
+== 6 (probe 5)
+api up (EMAIL_MODE=fail)
+browser: POST 201, page says "Thanks! You're on the list."
+  "notificationStatus": "pending"
+```
+
+The API log from the same run:
+
+```
+demo: local visitor IPs are geo-located as GEO_DEMO_PUBLIC_IP
+email: sent to y***@example.com subject="Thanks for signing up: Get 10% off your first order!" key=confirmation-email-<id>
+job <id> confirmation_email: done (attempt 1/3)
+[spam] honeypot triggered widget=<id>
+demo: geo provider(s) switched off by GEO_PROVIDERS_DOWN: ip-api.com
+geo: ip-api.com failed (switched off by GEO_PROVIDERS_DOWN), trying ipapi.co
+demo: geo provider(s) switched off by GEO_PROVIDERS_DOWN: ip-api.com, ipapi.co
+geo: ip-api.com failed (switched off by GEO_PROVIDERS_DOWN), trying ipapi.co
+geo: ipapi.co failed (switched off by GEO_PROVIDERS_DOWN), saving without a location
+demo: EMAIL_MODE=fail, every confirmation email will fail
+job <id> confirmation_email: failed (attempt 1/3): email provider unavailable (EMAIL_MODE=fail); retrying in 10s   (x9)
+```
+
+Nine jobs failed, not one: the script restarts the API within a second or two of each step, faster than the worker's 2-second poll, so the emails from the step 4 burst were still waiting and all ran into the failing sender in step 6. Nothing was lost: they stay in the job table across restarts and retry after 10 s and 60 s. At a person's pace, step 4's emails are sent long before step 6.
+
+The switches have their own tests (`tests/integration/geo.test.ts`, `tests/unit/geoChain.test.ts`, `tests/unit/env.test.ts`):
+
+```
+demo switches on a real submission
+  ✓ a local visitor is located through GEO_DEMO_PUBLIC_IP, but their real IP is what is stored
+  ✓ GEO_PROVIDERS_DOWN=ip-api.com -> provider B enriches the submission
+  ✓ both switched off -> stored anyway, without a location
+GEO_DEMO_PUBLIC_IP (local demos)
+  ✓ looks up the demo IP when the visitor is on a local address (Docker, localhost)
+  ✓ never replaces a real public visitor IP
+  ✓ is off when not set: local visitors get no location and cost no lookup
+geo settings
+  ✓ have no demo switches on by default
+  ✓ read GEO_PROVIDERS_DOWN as a list of known provider names
+  ✓ refuse a provider name with a typo, so a demo switch can never silently do nothing
+  ✓ refuse a local address as GEO_DEMO_PUBLIC_IP
+```
+
+Full suite after this piece: `Test Suites: 16 passed, 16 total` / `Tests: 272 passed, 272 total`.
+

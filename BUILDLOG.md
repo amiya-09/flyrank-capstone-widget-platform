@@ -307,3 +307,31 @@ One small catch: without help, both widgets get the exact same `createdAt` (I ch
 **Honest gap.** This machine has no Docker daemon, so I couldn't run `docker compose up` itself. I checked the compose file with `docker compose config` and ran each step the container runs (migrate, the built server, the built seed) by hand. Before submitting, I will run `docker compose up --build` once on my own laptop.
 
 **Where AI helped:** writing the seed, its tests and the README diagram, and running the fresh-clone check. I picked the demo data and asked for the fresh-clone run. That run is what caught the `.env` bug.
+
+## Piece 11: Demo prep
+
+**What I built:** two small switches, the demo script, and a rehearsal. The brief's gate for this phase is "you've run the § 13 script twice". Before writing anything, I checked the brief's demo script and its six probes against the system as it was. Two steps would have failed on a laptop.
+
+**No location on a laptop.** On my laptop, every visitor IP is local: `127.0.0.1`, or Docker's `172.x`. Back in piece 5, I made sure local IPs are never sent to the geo providers, because they can't place them and it wastes the free quota. That was the right call, but it means the demo's "enriched with location data" would show an empty country. I added `GEO_DEMO_PUBLIC_IP`. When the visitor's IP is local, the chain looks up that public IP instead. The visitor's real IP is still the one stored and rate-limited, and a test checks exactly that. It's empty by default, it refuses a local address, and it never replaces a real public visitor IP. When I made it replace every IP, the "never replaces a real public IP" test failed.
+
+**Killing provider A, live.** The fallback was only provable in tests, with fake providers. I chose a setting plus a quick restart over a live switch endpoint, because an endpoint would be one more thing on the internet to secure. `GEO_PROVIDERS_DOWN=ip-api.com docker compose up -d api` restarts only the API. Provider A then fails like a dead service, with the log line `geo: ip-api.com failed (switched off by GEO_PROVIDERS_DOWN), trying ipapi.co`. Everything else is the real code: the chain, the cool-down and provider B's real adapter. Two details I cared about:
+
+- A typo like `ip-api` stops the API from starting. Otherwise the demo switch would silently do nothing, and the demo would "prove" a fallback that never happened.
+- When any switch is on, the first log lines say so (`demo: ...`), so I can't forget one is on.
+
+Probe 5 (email throws) already worked with `EMAIL_MODE=fail` from piece 6.
+
+**DEMO.md.** The seven steps from the brief, with the exact commands, what I should see, and what to say. It also has a table showing where each of the six probes happens, a "what if it goes wrong" list, and the handful of lines I should be able to explain cold.
+
+**Rehearsing it.** The build machine can't reach the internet, so I ran two small local stand-ins in place of ip-api.com and ipapi.co. They answer in the real formats, and the real provider code called them. I ran the whole script five times, including a real Chromium signing up on the bakery page. The first run caught two mistakes in DEMO.md and my rehearsal:
+
+- My browser check read the "Sending..." text from the hidden form after success, so I made it wait for the actual thank-you message instead.
+- I had written that `http://[::1]:3000` counts as "a different visitor" without Docker. That's true on most laptops, but this machine has no IPv6, so the request failed. I changed it to the machine's own network address, which worked.
+
+The other four runs gave the same results every time: 201 and a location, then 400, 400, 413, 403, a fake 201 for the honeypot, 429s, provider B taking over, no location with both down, and a 201 with the email failing.
+
+One thing the rehearsal showed that I didn't expect: in step 6, nine emails failed, not one. The script restarts the API faster than the worker's 2-second poll, so the emails from the step 4 burst were still waiting, and they all hit the failing sender. Nothing was lost. Those jobs stay in the table across restarts and retry later, which is the point of keeping them in Postgres. At a human pace, they're sent long before step 6.
+
+**Honest gap.** I couldn't run the Docker-only lines here (`docker compose up -d api` and `docker compose exec customer-site ...`). I'll do one full run-through with Docker on my laptop, with the real providers, before the demo.
+
+**Where AI helped:** writing the switches, their 10 tests, DEMO.md and the rehearsal script, and running the rehearsals. I chose the setting-plus-restart approach and read every step of the script against the brief.

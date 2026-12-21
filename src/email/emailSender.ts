@@ -2,6 +2,10 @@ export interface Email {
   to: string;
   subject: string;
   text: string;
+  // The same value on every retry of the same email (we use the job id). A provider that
+  // supports idempotency keys (for example Resend's Idempotency-Key header) refuses to send
+  // a key it has already sent, so a retry after a crash can't email the visitor twice.
+  idempotencyKey: string;
 }
 
 // Anything that can send an email. The app only ever talks to this, so a real provider
@@ -21,7 +25,7 @@ export function maskEmail(address: string): string {
 export function createConsoleEmailSender(log: (line: string) => void = (l) => console.log(l)): EmailSender {
   return {
     async send(email) {
-      log(`email: sent to ${maskEmail(email.to)} subject="${email.subject}"`);
+      log(`email: sent to ${maskEmail(email.to)} subject="${email.subject}" key=${email.idempotencyKey}`);
     },
   };
 }

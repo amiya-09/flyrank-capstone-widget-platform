@@ -31,6 +31,8 @@ export function createConfirmationEmailHandler(deps: { prisma: PrismaClient; ema
         to,
         subject: `Thanks for signing up: ${submission.widget.title}`,
         text: `Thanks! We've received your details for "${submission.widget.title}".`,
+        // Stable across retries of this job, so a provider can drop a duplicate send.
+        idempotencyKey: `confirmation-email-${job.id}`,
       });
       await prisma.submission.update({ where: { id: job.submissionId }, data: { notificationStatus: 'sent' } });
     },

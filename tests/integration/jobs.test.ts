@@ -184,6 +184,33 @@ describe('a failing email never affects the submission', () => {
     expect(await prisma.submission.findUnique({ where: { id: res.body.submission.id } })).not.toBeNull();
   });
 
+  it('every try of the same email carries the same idempotency key (the job id), so a provider can drop duplicates', async () => {
+    const keys: string[] = [];
+    let failNext = true;
+    const flaky: EmailSender = {
+      async send(message) {
+        keys.push(message.idempotencyKey);
+        if (failNext) {
+          failNext = false;
+          throw new Error('timed out after sending');
+        }
+      },
+    };
+    await submit({ email: 'a@example.com' });
+    await submit({ email: 'b@example.com' });
+    const worker = makeWorker(flaky);
+
+    await worker.runOnce(); // first email fails, second is sent
+    await makeJobsDue();
+    await worker.runOnce(); // first email retried
+
+    const jobIds = (await prisma.job.findMany({ select: { id: true } })).map((j) => `confirmation-email-${j.id}`);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(keys[0]); // the retry reuses the first try's key
+    expect(keys[1]).not.toBe(keys[0]); // a different email gets a different key
+    expect(new Set(keys)).toEqual(new Set(jobIds));
+  });
+
   it('email comes back: fails once, then is sent on the retry', async () => {
     email.down = true;
     const res = await submit();

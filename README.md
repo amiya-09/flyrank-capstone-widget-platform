@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, the confirmation email as a background job with retries, and widget delivery (a cached public config and a versioned `widget.js`). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, the confirmation email as a background job with retries, widget delivery (a cached public config and a versioned `widget.js`), and a demo customer website with a real-browser test. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -41,6 +41,8 @@ curl http://localhost:3000/health
 # {"status":"ok","database":"up"}
 ```
 
+Compose also starts a demo customer website, **Sweet Crumbs Bakery**, on <http://localhost:4000>. It is a different origin from the API, like a real customer's site. Create a widget, then open `http://localhost:4000/?widget=<widget id>` to see it embedded with its one-line snippet. Without Docker, run `npm run customer-site` (it uses `CUSTOMER_SITE_PORT` and `API_BASE_URL` from `.env.example`).
+
 ## Local development
 
 Needs Node.js 22 and Docker (for Postgres).
@@ -55,12 +57,20 @@ npm run dev                   # API on http://localhost:3000, restarts on change
 
 ## Tests
 
-The integration tests need Postgres and their own database (`TEST_DATABASE_URL` in `.env`, name ending in `_test`). They create it, migrate it and wipe it on every run, so they never touch your dev data.
+Three groups of tests, all run by `npm test`:
+
+- **unit**: no database, no network.
+- **integration**: the real app against a real Postgres test database (`TEST_DATABASE_URL` in `.env`, name ending in `_test`). It is created, migrated and wiped on every run, so your dev data is never touched.
+- **browser**: the API and the demo customer website on two different origins, and a real headless Chromium (Playwright) loading the bakery page. It checks that the widget renders, signs a visitor up, shows field errors and the rate-limit message, drops honeypot spam, survives a dropped connection without a duplicate, and doesn't appear on a website the owner didn't allow. It needs Chromium once: `npx playwright install chromium` (about 150 MB).
+
+Geo providers are always fakes in tests, so nothing calls the internet.
 
 ```bash
-docker compose up -d db   # Postgres for the tests
-npm test                  # unit + integration tests
-npm run typecheck         # strict TypeScript check
+docker compose up -d db          # Postgres for the tests
+npx playwright install chromium  # once, for the browser tests
+npm test                         # unit + integration + browser
+npx jest --selectProjects unit   # only the tests that need nothing
+npm run typecheck                # strict TypeScript check (src, tests and the widget)
 ```
 
 ## API
@@ -205,10 +215,12 @@ src/
     admin/            owner routes (auth.routes.ts; login check applied here)
     public/           open-internet routes only (widget scripts, config, submissions; CORS + rate limits applied here)
 widget/widget.js      the browser widget served to customer websites (plain JavaScript, no build step)
+customer-site/        demo customer website (Sweet Crumbs Bakery) on a second origin, no dependencies
 prisma/               schema and migrations
 tests/
   unit/               no database needed
   integration/        real Postgres test database
+  browser/            real headless Chromium on the customer website (Playwright)
   setup/, helpers/    test database setup and shared helpers
 ```
 

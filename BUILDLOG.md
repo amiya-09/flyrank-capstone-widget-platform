@@ -213,3 +213,40 @@ Several snippets on one page share one copy of the widget. The loader puts each 
 **Honest limits.** Because of the cache, an owner's edit takes about a minute to show, and a switched-off widget can still be drawn for a few minutes. Its submissions are refused right away, because the submission endpoint never uses the cache. The config and scripts have no rate limit of their own. They're cheap, and their cache headers are meant for a CDN.
 
 **Where AI helped:** writing the loader, the widget and the 25 new tests. I chose the hash-in-the-URL versioning and the redirect for old versions, and I asked for the mutation checks: removing the cache header, sending the raw row and dropping the origin check each made a test fail.
+
+## Piece 8: Customer test page and a real-browser test
+
+**What I built:** a pretend customer website and a test that opens it in a real browser. Until now everything was tested with HTTP calls. The brief asks for proof that the widget actually renders on a website we don't own, and only a browser can show that.
+
+**The bakery.** `customer-site/server.js` is a tiny Node server with no dependencies. It serves a "Sweet Crumbs Bakery" page with the exact one-line snippet an owner would paste, for whichever widget is in `?widget=`. Only a real widget id ever goes into the page, so the URL can't inject anything. The page's own CSS is deliberately rude: it sets every element's font and colour and hides every input and button. That's on purpose, to prove the shadow DOM from piece 7 holds. It runs on its own port (4000), so to the browser it's a different website from the API. `docker compose up` starts it too, so it's ready for the demo.
+
+**The browser test.** A third Jest project (`tests/browser`) starts the API on `127.0.0.1` and the bakery on `localhost`, each on a random port. Then it drives headless Chromium through Playwright and checks seven things:
+
+- the form renders from the snippet
+- a sign-up shows the thank-you and stores one row for the right widget and owner
+- a dropped connection is retried without a duplicate
+- a server-side field error shows under the field
+- a bot filling the honeypot sees "Thanks" but nothing is stored
+- the widget doesn't appear on a website the owner didn't allow
+- the third quick send shows "please wait a minute"
+
+**A better duplicate test than last time.** In piece 7's manual check I cut the connection before the request left the browser. That proves the key is reused, but the server never saw the first send, so there was nothing to duplicate. The dangerous case is the opposite: the server saves the signup and the answer is lost on the way back. The visitor sees "Couldn't connect" and presses the button again. Now the test does exactly that. It lets the request through, then drops the reply. At that point the database already has one row. After the retry it still has one. When I made the widget create a new key on every click, this test failed.
+
+**All seven passed on the first run, so I didn't trust them yet.** I broke six things one at a time:
+
+| What I broke | Result |
+|---|---|
+| `innerHTML` instead of `textContent` | 1 failed |
+| a new key per click | 1 failed |
+| no honeypot field | 2 failed |
+| no shadow DOM | 6 failed |
+| a 429 without CORS headers | 1 failed |
+| the config without the origin check | 1 failed |
+
+The 429 one is a nice lesson. Without CORS headers the browser hides the answer from the widget completely, so the visitor would see "Couldn't connect" instead of "please wait".
+
+**A test run that hung for minutes.** The "no shadow DOM" break didn't fail quickly. It hung. With the bakery's CSS hiding the inputs, Playwright's `fill()` waited for them to become visible, and by default Playwright actions wait without a time limit. So every test sat until Jest's 30-second limit. I set a 5-second default on the page, and the broken run now fails in seconds with a clear "element is not visible" message. A test suite should fail fast when something is broken, not just eventually.
+
+**The cost.** The browser test needs Playwright and a Chromium download of about 150 MB, once (`npx playwright install chromium`). I kept it inside `npm test` because the brief lists widget rendering among the required tests. Without the browser, `npx jest --selectProjects unit integration` still runs everything else.
+
+**Where AI helped:** writing the bakery server and the seven browser tests. I chose to keep the browser test in `npm test`, and I asked for the "save it, then lose the answer" version of the duplicate test and for the six mutation checks.

@@ -161,9 +161,57 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
   loader now points to: /widget/83a808b4665b/widget.js
   old 0422d39da677 -> 302 http://localhost:3077/widget/83a808b4665b/widget.js
   ```
-- [ ] The widget renders on a page served from a different origin than the API.
+- [x] The widget renders on a page served from a different origin than the API.
 
-  Checked by hand in this piece: a page on `http://localhost:5077` with the snippet, the API on `http://localhost:3077`, opened in headless Chromium. The form rendered and the signup was saved once. The automated test with its own customer page comes in the next piece, and this box is ticked then.
+  `customer-site/server.js` serves a "Sweet Crumbs Bakery" page holding the exact embed snippet. The browser test starts the API on `http://127.0.0.1:<port>` and the bakery on `http://localhost:<port>`, so the host and the port both differ. It then drives a real headless Chromium through Playwright (`tests/browser/widgetRender.test.ts`):
+
+  ```
+  PASS browser tests/browser/widgetRender.test.ts
+    the widget on a customer website (a different origin from the API)
+      ✓ renders the form from the one-line snippet (414 ms)
+      ✓ a visitor signs up: thank-you message, and one row stored for the right widget (276 ms)
+      ✓ a dropped connection is retried with the same Idempotency-Key and stored once (269 ms)
+      ✓ shows the server's error under the field and stores nothing for bad input (217 ms)
+      ✓ a bot that fills the hidden honeypot sees a normal thank-you, but nothing is stored (236 ms)
+      ✓ does not appear on a website the owner did not allow (124 ms)
+    when the visitor sends too fast
+      ✓ the third send in a minute shows "please wait", and the visitor can read it across origins (376 ms)
+
+  Tests:       7 passed, 7 total
+  ```
+
+  These tests fail if the protection is removed:
+
+  | What I broke | Result |
+  |---|---|
+  | `innerHTML` instead of `textContent` | 1 failed |
+  | a new Idempotency-Key on every click | 1 failed |
+  | no honeypot field | 2 failed |
+  | no shadow DOM (the bakery's CSS hides the inputs) | 6 failed |
+  | 429 without CORS headers (the page can't read it) | 1 failed |
+  | config without the origin check | 1 failed |
+
+  The suite passed 3 runs in a row.
+
+  By hand, on the real server. The API was on `localhost:3077` and `npm run customer-site` ran on `localhost:4077`:
+
+  ```
+  page origin: http://localhost:4077
+  requests to the API:
+    GET /widget.js?id=f4fd36c9-1857-4e50-ab87-78ae6ec38c12
+    GET /widget/83a808b4665b/widget.js
+    GET /widgets/f4fd36c9-1857-4e50-ab87-78ae6ec38c12/config
+    POST /submissions/f4fd36c9-1857-4e50-ab87-78ae6ec38c12
+  message: Thanks! See you at the bakery.
+
+                          data                        | country | city | geoSource | notificationStatus
+  ----------------------------------------------------+---------+------+-----------+--------------------
+   {"email": "riya@example.com", "firstName": "Riya"} |         |      |           | sent
+
+  email: sent to r***@example.com subject="Thanks for signing up: Get 10% off your first order!" key=confirmation-email-6bc0d82f-...
+  ```
+
+  Country and city are empty on purpose, because a local IP is never sent to a geo provider.
 
 ## Public submission API
 
@@ -507,5 +555,23 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
 ## Tests & documentation
 
-- [ ] Automated tests cover: CORS preflight, invalid payload, oversized payload, rate limiting, spam control, provider fallback, and successful widget rendering.
+- [x] Automated tests cover: CORS preflight, invalid payload, oversized payload, rate limiting, spam control, provider fallback, and successful widget rendering.
+
+  `npm test` runs 227 tests in three Jest projects: unit, integration (real Postgres test database) and browser (real headless Chromium). One example per item:
+
+  | Item | Test |
+  |---|---|
+  | CORS preflight | `submissions.test.ts` › answers 204 for an allowed website, echoing its origin with the allowed method and headers |
+  | Invalid payload | `submissions.test.ts` › returns 400 when the email is not an email (and 11 more 400 cases) |
+  | Oversized payload | `submissions.test.ts` › a body over 10 KB returns 413 PAYLOAD_TOO_LARGE and stores nothing |
+  | Rate limiting | `abuse.test.ts` › lets 3 through, then answers 429 with Retry-After and stores nothing more |
+  | Spam control | `abuse.test.ts` › a filled honeypot gets a normal-looking 201 but nothing is stored |
+  | Provider fallback | `geo.test.ts` › provider A down -> provider B answers -> the submission is enriched by B |
+  | Widget rendering | `widgetRender.test.ts` › renders the form from the one-line snippet |
+
+  ```
+  Test Suites: 14 passed, 14 total
+  Tests:       227 passed, 227 total
+  Ran all test suites in 3 projects.
+  ```
 - [ ] README with architecture diagram, setup instructions, and API documentation; the five submission-pack files present.

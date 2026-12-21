@@ -4,44 +4,118 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, the confirmation email as a background job with retries, widget delivery (a cached public config and a versioned `widget.js`), a demo customer website with a real-browser test, and the owner dashboard (paged submissions and stats). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** feature-complete for the capstone brief. Every Definition-of-Done item is checked off with a real proof (test name and output, a curl transcript or a log line) in [EVIDENCE.md](EVIDENCE.md). How it was built, piece by piece, is in [BUILDLOG.md](BUILDLOG.md).
 
-## Architecture (planned)
+## Architecture
 
-Three actors, three separate request paths:
+Three actors, three separate request paths. Each path has its own folder of routes and its own protection: a login for the owner, caching for the customer website, and CORS, rate limits and spam checks for visitors.
+
+```mermaid
+flowchart LR
+  owner(["Widget owner<br/>(logged in)"])
+  site(["Customer website<br/>(any origin)"])
+  visitor(["Website visitor"])
+
+  subgraph api["API (Express 5, one Node process)"]
+    direction TB
+    admin["Owner routes · routes/admin<br/>JWT required · tenant-isolated<br/>auth, widgets, embed snippet, dashboard"]
+    delivery["Delivery routes · routes/public<br/>cached, no login<br/>widget.js loader, versioned bundle, config"]
+    submit["Submission route · routes/public<br/>CORS, rate limits, size limit,<br/>honeypot, validation, Idempotency-Key"]
+    services["Services<br/>(business rules)"]
+    repos["Repositories<br/>(only code that runs SQL)"]
+    geo["Geo chain<br/>A → B → none"]
+    worker["Job worker<br/>(retries with backoff)"]
+    admin --> services
+    delivery --> repos
+    submit --> services
+    services --> repos
+    services --> geo
+    worker --> repos
+  end
+
+  db[("PostgreSQL<br/>User · Widget ·<br/>Submission · Job")]
+  ipapi["ip-api.com<br/>(provider A)"]
+  ipapico["ipapi.co<br/>(provider B)"]
+  email["Email sender<br/>(console log, $0)"]
+
+  owner -- "Bearer token" --> admin
+  site -- "script + config" --> delivery
+  visitor -- "POST /submissions/:id" --> submit
+  repos --> db
+  geo -.-> ipapi
+  geo -.-> ipapico
+  worker -.-> email
+```
+
+The dotted lines are outside systems. Each one sits behind a small interface (`GeoProvider`, `EmailSender`), so tests swap in fakes and a failure there never breaks the main path.
+
+**What happens to one submission:**
 
 ```
-Widget Owner (logged in)
-      └─► Admin API ─► widgets (tenant-isolated) ─► embed snippet
-      └─► Dashboard API ◄── submissions + stats
+Visitor presses the button on a customer's website
+  └─► POST /submissions/:widgetId
+         ├─ per-IP rate limit          10/min → 429 + Retry-After, before any database work
+         ├─ widget lookup + origin     unknown or switched off → 404, website not allowed → 403
+         ├─ per-widget rate limit      100/min across all IPs → 429
+         ├─ body checks                not JSON → 400/415, over 10 KB → 413
+         ├─ honeypot                   filled → fake 201, nothing stored
+         ├─ validation                 against this widget's own fields → 400 with details
+         ├─ Idempotency-Key            same key + same body → first answer again, stored once
+         ├─ geo: provider A → provider B → no location (saved anyway)
+         ├─ one transaction: submission row + email job row
+         └─► 201 to the visitor
+                 ...later, the worker sends the confirmation email (failure never touches the submission)
+```
 
-Customer Website (any origin)
-      └─ <script src=".../widget.js?id=123">          loader · cached 5 min
-             ├─► GET /widget/<version>/widget.js      the widget · cached 1 year (new code = new URL)
-             └─► GET /widgets/:id/config              public · cached 60 s + ETag · CORS
-                    └─► render the form in a shadow DOM
+**How the widget gets onto a website:**
 
-Website Visitor
-      └─► POST /submissions/:widgetId   (public · CORS)
-             ├─► validation              bad payload → 4xx, never 500
-             ├─► rate limit + honeypot   flood → 429, service stays up
-             ├─► geo: provider A ─► provider B ─► store anyway
-             ├─► store submission
-             └─► email job (its failure never blocks the submission)
+```
+<script src="https://api/widget.js?id=…">     loader, cached 5 min, never changes for the owner
+   └─► /widget/<sha256-12>/widget.js           the widget, cached 1 year (new code = new URL)
+   └─► /widgets/:id/config                     cached 60 s + ETag, origin-checked
+          └─► form drawn in a shadow DOM, owner text set with textContent only
 ```
 
 ## Run it
 
-Needs Docker.
+Needs Docker. Takes about two minutes on a first build.
 
 ```bash
-cp .env.example .env          # then set your own JWT_SECRET and password
-docker compose up --build
-curl http://localhost:3000/health
-# {"status":"ok","database":"up"}
+cp .env.example .env          # then set your own JWT_SECRET (the file says how) and DB password
+docker compose up --build     # Postgres + API on :3000 + demo customer website on :4000
 ```
 
-Compose also starts a demo customer website, **Sweet Crumbs Bakery**, on <http://localhost:4000>. It is a different origin from the API, like a real customer's site. Create a widget, then open `http://localhost:4000/?widget=<widget id>` to see it embedded with its one-line snippet. Without Docker, run `npm run customer-site` (it uses `CUSTOMER_SITE_PORT` and `API_BASE_URL` from `.env.example`).
+In a second terminal:
+
+```bash
+curl http://localhost:3000/health
+# {"status":"ok","database":"up"}
+
+docker compose exec api node dist/seed/run.js   # demo data (outside Docker: npm run seed)
+```
+
+The seed prints a login and two widget ids. It creates one owner, **Sweet Crumbs Bakery** (`demo@sweetcrumbs.test` / `sweetcrumbs-demo-1`), with a newsletter widget that only accepts the demo website, a cake-order widget that accepts any website, and 12 submissions from the last week. Some have a location and some don't, and two have a failed email, so the dashboard has something to show. Running it again rebuilds the demo owner and never touches anyone else's data.
+
+### A two-minute tour
+
+1. **See the widget on a customer's website.** Open the bakery page link the seed printed, `http://localhost:4000/?widget=<newsletter id>`. The page is on port 4000, a different origin from the API, just like a real customer's website. It has only the one-line snippet. Sign up with any email. The API log shows the confirmation email a moment later. Your own IP is a local one, so it is stored without a location (local IPs are never sent to the geo providers).
+2. **Log in as the owner.**
+
+   ```bash
+   TOKEN=$(curl -s -X POST http://localhost:3000/auth/login -H 'Content-Type: application/json' \
+     -d '{"email":"demo@sweetcrumbs.test","password":"sweetcrumbs-demo-1"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+   ```
+
+3. **Look at the dashboard.**
+
+   ```bash
+   curl -s http://localhost:3000/dashboard/stats?days=7 -H "Authorization: Bearer $TOKEN"
+   curl -s "http://localhost:3000/widgets/<newsletter id>/submissions?limit=5" -H "Authorization: Bearer $TOKEN"
+   ```
+
+4. **Try to break it.** Send a broken body, a 20 KB body or eleven quick submissions to `POST /submissions/<id>`. You get a 400, a 413 and a 429, never a 500. Ask for the widget without a token, or with another owner's token, and you get a 401 and a 404.
+
+Without Docker, start the demo website with `npm run customer-site` (it uses `CUSTOMER_SITE_PORT` and `API_BASE_URL` from `.env.example`).
 
 ## Local development
 
@@ -52,6 +126,7 @@ cp .env.example .env          # then edit the placeholder password
 npm install
 docker compose up -d db       # start only Postgres
 npm run db:migrate            # apply the migrations
+npm run seed                  # optional: the demo owner, widgets and submissions
 npm run dev                   # API on http://localhost:3000, restarts on change
 ```
 
@@ -206,6 +281,7 @@ Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429
 - **Owner changes reach visitors within about a minute, not instantly.** The config is cached for 60 seconds, and browsers may show the old copy for up to 5 more minutes while they fetch a new one in the background. That includes switching a widget off: it can still be drawn for a few minutes, but its submissions are refused right away (404), because the submission endpoint never uses the cache.
 - **Dashboard stats are computed on every request.** They are five small SQL queries over the owner's rows, fine for thousands of submissions. At millions, I would keep daily totals in a summary table updated as submissions arrive.
 - **The config and the scripts have no rate limit of their own.** They are cheap (one lookup by primary key, or a file kept in memory) and their cache headers are made for a CDN, which is where they would sit in production. The submission endpoint, which writes to the database, is rate-limited.
+- **The demo login is public.** The seed's password is written in this README on purpose. The seed is for a local demo database; never run it against a database other people can reach.
 - **The honeypot only stops simple bots.** A bot that renders the page like a browser can leave the hidden field empty. Rate limits still cap it; a stronger option would be a signed, time-stamped form token.
 
 ## Project layout
@@ -224,9 +300,10 @@ src/
   email/              EmailSender interface and the console sender
   geo/                GeoProvider interface, the two providers and the fallback chain
   delivery/           reads widget/widget.js, works out its version, builds the loader
+  seed/               demo data (npm run seed): one owner, two widgets, 12 submissions
   routes/
     health.routes.ts  GET /health
-    admin/            owner routes (auth.routes.ts; login check applied here)
+    admin/            owner routes (auth, widgets, dashboard; login check applied here)
     public/           open-internet routes only (widget scripts, config, submissions; CORS + rate limits applied here)
 widget/widget.js      the browser widget served to customer websites (plain JavaScript, no build step)
 customer-site/        demo customer website (Sweet Crumbs Bakery) on a second origin, no dependencies

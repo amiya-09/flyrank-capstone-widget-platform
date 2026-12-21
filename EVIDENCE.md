@@ -593,7 +593,7 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
 - [x] Automated tests cover: CORS preflight, invalid payload, oversized payload, rate limiting, spam control, provider fallback, and successful widget rendering.
 
-  `npm test` runs 227 tests in three Jest projects: unit, integration (real Postgres test database) and browser (real headless Chromium). One example per item:
+  `npm test` runs 260 tests in three Jest projects: unit, integration (real Postgres test database) and browser (real headless Chromium). One example per item:
 
   | Item | Test |
   |---|---|
@@ -606,8 +606,60 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
   | Widget rendering | `widgetRender.test.ts` › renders the form from the one-line snippet |
 
   ```
-  Test Suites: 14 passed, 14 total
-  Tests:       227 passed, 227 total
+  Test Suites: 16 passed, 16 total
+  Tests:       260 passed, 260 total
   Ran all test suites in 3 projects.
   ```
-- [ ] README with architecture diagram, setup instructions, and API documentation; the five submission-pack files present.
+- [x] README with architecture diagram, setup instructions, and API documentation; the five submission-pack files present.
+
+  The pack files, all in the repo root (`.env` itself is git-ignored and not committed):
+
+  ```
+  $ ls README.md capstone.yaml EVIDENCE.md BUILDLOG.md .env.example LICENSE
+  .env.example  BUILDLOG.md  EVIDENCE.md  LICENSE  README.md  capstone.yaml
+  $ head -3 LICENSE
+  MIT License
+
+  Copyright (c) 2026 Amiya Singh
+  $ git ls-files | grep -c '^\.env$'
+  0
+  ```
+
+  README sections: `Architecture` (a Mermaid diagram of the three paths, the layers and the outside systems, plus the life of one submission and how the widget reaches a website), `Run it` (Docker, seed, a two-minute tour), `Local development`, `Tests`, `API` (every route with its status codes), `Known limitations`, `Project layout`. `capstone.yaml` has `run`, `seed`, `test`, `base_url` and 7 endpoints.
+
+  The README was checked by following it on a fresh clone with an empty database (ports 3077/4077 instead of 3000/4000, and the API started with `node dist/server.js`, which is what the Docker image runs). Seed, then each step of the tour:
+
+  ```
+  $ curl http://localhost:3077/health
+  {"status":"ok","database":"up"}
+  $ node dist/seed/run.js
+  Seeded Sweet Crumbs Bakery: 2 widgets, 12 submissions.
+    Log in:      demo@sweetcrumbs.test / sweetcrumbs-demo-1
+    Newsletter:  978a1415-...  (only accepts http://localhost:4077)
+  # 1. bakery page in headless Chromium, signed up as tour.visitor@example.com
+  submissions calls: POST 201
+  email: sent to t***@example.com subject="Thanks for signing up: Fresh bakes newsletter" key=confirmation-email-130e84a8-...
+  # 3. GET /dashboard/stats?days=7 with the demo token (fields trimmed)
+  {"totals":{"allTime":13,"inPeriod":13},"perWidget":[["Fresh bakes newsletter",9],["Order a custom cake",4]],
+   "countries":[{"country":"India","count":5},{"country":null,"count":4},...],"emails":{"pending":0,"sent":11,"failed":2,"skipped":0}}
+  # 4. try to break it
+  broken body: 400
+  20 KB body: 413
+  201 201 201 201 201 201 201 429 429 429 429
+  no token: 401
+  {"error":{"code":"WIDGET_NOT_FOUND","message":"Widget not found"}} 404     <- another owner's token
+  ```
+
+  The seed's own tests (`tests/integration/seed.test.ts`):
+
+  ```
+  Demo seed
+    ✓ creates a demo owner who can log in with the printed password
+    ✓ creates two valid widgets the owner sees through the API, newest first
+    ✓ gives the dashboard real numbers: 12 submissions, unknown locations, and email results
+    ✓ lets the bakery page load the newsletter widget, but not another website
+    ✓ can be run twice: same data again, not doubled
+    ✓ never touches another owner's data
+  ```
+
+  Not proven here: `docker compose up --build` itself. This machine has no Docker daemon, so the compose file was only checked with `docker compose config` (valid). The steps it runs (migrate, `node dist/server.js`, `node dist/seed/run.js`) were each run directly above.

@@ -283,3 +283,27 @@ It's five small SQL queries, and every one joins to the widget and filters by th
 **Honest limit.** The stats are computed fresh on every request. That's fine for thousands of signups. At millions, I'd keep daily totals in a summary table updated as signups arrive.
 
 **Where AI helped:** writing the repository SQL, the cursor code and the 27 new tests. I chose cursor paging over page numbers and leaving the IP out, and I asked for the "two submissions in the same millisecond" test and the mutation checks.
+
+## Piece 10: The submission pack
+
+**What I built:** nothing new for visitors or owners. This piece is about the person who picks the project up after me: can they run it, see it working and check every claim, without asking me anything?
+
+**Demo data.** `npm run seed` (or `docker compose exec api node dist/seed/run.js` in Docker) creates one owner, Sweet Crumbs Bakery, with two widgets and 12 signups from the last week. I picked the data so the dashboard has something to say:
+
+- signups from a few countries
+- three with no location, as if every geo provider had been down
+- two confirmation emails that failed
+
+The newsletter widget only accepts the demo bakery website, so the origin check shows up in the demo too.
+
+Running the seed twice was the first thing I worried about. It deletes and rebuilds only the demo owner, by email, inside one transaction. Two tests break it on purpose. When the delete skipped the owner filter (`deleteMany({})` instead of "this owner's widgets"), the "never touches another owner's data" test failed. When I took the cleanup out, the second run crashed on the unique email. The widgets go through the same Zod schema as the API, so the seed can't create a widget the API would refuse.
+
+One small catch: both widgets first got the exact same `createdAt`. Inside one transaction, Postgres's `now()` is the same for every row, so "newest first" had nothing to sort by. I set the times by hand: the widgets are 10 and 9 days old, older than their first signup.
+
+**The README.** "Architecture (planned)" is now the real thing. It has a Mermaid diagram of the three paths, the layers and the outside systems, and two small text diagrams: what happens to one submission, and how the widget gets onto a website. "Run it" is now: copy `.env`, `docker compose up`, seed, then a two-minute tour. The tour opens the bakery page, logs in, looks at the dashboard, and then tries to break it.
+
+**Following my own README.** I cloned the repo into an empty folder, used an empty database, and did exactly what the README says. It found one real bug. `npm run customer-site` ignored `.env`, while the README said it used it. The demo site is plain Node with no dependencies, so nothing loaded the file, and it started on port 4000 pointing at the wrong API. I fixed it with Node's built-in `process.loadEnvFile`. Variables that are already set (like the ones docker compose passes) still win over the file. After that, every step of the tour gave the answer the README promised: a 201 from the bakery page, the dashboard numbers, then a 400, a 413, a 429, a 401 and a 404.
+
+**Honest gap.** This machine has no Docker daemon, so I couldn't run `docker compose up` itself. I checked the compose file with `docker compose config` and ran each step the container runs (migrate, the built server, the built seed) by hand. Before submitting, I will run `docker compose up --build` once on my own laptop.
+
+**Where AI helped:** writing the seed, its tests and the README diagram, and running the fresh-clone check. I picked the demo data and asked for the fresh-clone run. That run is what caught the `.env` bug.

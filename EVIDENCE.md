@@ -379,6 +379,14 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
 
   These tests fail if the protection is removed: without `FOR UPDATE SKIP LOCKED`, the four-worker test failed in 3 of 3 runs (jobs ran twice). Without the "give up" status update, 1 test failed.
 
+  Every try of the same email carries the same idempotency key, so a provider that supports keys can drop a duplicate send after a crash:
+
+  ```
+    ✓ every try of the same email carries the same idempotency key (the job id), so a provider can drop duplicates
+  ```
+
+  With the key changed to include the attempt number, that test failed.
+
   Real server with `EMAIL_MODE=fail` (every send fails):
 
   ```

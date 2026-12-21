@@ -38,5 +38,22 @@ services:
       db:
         condition: service_healthy
 
+  # A pretend customer website (Sweet Crumbs Bakery) on a different origin from the API.
+  # Open http://localhost:4000/?widget=<widget id> to see the widget embedded with its snippet.
+  customer-site:
+    image: node:22-slim
+    working_dir: /site
+    command: ["node", "server.js"]
+    volumes:
+      - ./customer-site:/site:ro
+    environment:
+      CUSTOMER_SITE_PORT: 4000
+      # Where the visitor's browser reaches the API (not the container name).
+      API_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+    ports:
+      - "4000:4000"
+    depends_on:
+      - api
+
 volumes:
   db-data:

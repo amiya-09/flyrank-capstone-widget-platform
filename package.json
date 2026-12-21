@@ -6,6 +6,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
+    "customer-site": "node customer-site/server.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.widget.json",
     "test": "jest",
     "db:migrate": "prisma migrate deploy",

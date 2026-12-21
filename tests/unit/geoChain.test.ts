@@ -138,3 +138,33 @@ describe('geo fallback chain', () => {
     expect(logs.join('\n')).not.toContain(PUBLIC_IP);
   });
 });
+
+describe('GEO_DEMO_PUBLIC_IP (local demos)', () => {
+  function demoSetup(demoPublicIp?: string) {
+    const a = new FakeGeoProvider('provider-a', answerA);
+    const geo = createGeoChain({ providers: [a], timeoutMs: 50, cooldownMs: 0, demoPublicIp, log: () => {} });
+    return { a, geo };
+  }
+
+  it('looks up the demo IP when the visitor is on a local address (Docker, localhost)', async () => {
+    const { a, geo } = demoSetup(PUBLIC_IP);
+
+    expect(await geo.locate('172.18.0.1')).toEqual({ ...answerA, source: 'provider-a' });
+    expect(await geo.locate('::1')).toEqual({ ...answerA, source: 'provider-a' });
+    expect(a.calls).toEqual([PUBLIC_IP, PUBLIC_IP]);
+  });
+
+  it('never replaces a real public visitor IP', async () => {
+    const { a, geo } = demoSetup(PUBLIC_IP);
+
+    await geo.locate('203.0.113.50');
+    expect(a.calls).toEqual(['203.0.113.50']);
+  });
+
+  it('is off when not set: local visitors get no location and cost no lookup', async () => {
+    const { a, geo } = demoSetup(undefined);
+
+    expect(await geo.locate('172.18.0.1')).toEqual({ country: null, city: null, source: null });
+    expect(a.calls).toEqual([]);
+  });
+});

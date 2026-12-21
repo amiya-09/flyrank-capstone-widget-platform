@@ -1,5 +1,7 @@
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
+import { isLocatableIp } from '../geo/privateIp';
+import { GEO_PROVIDER_NAMES } from '../geo/providers';
 
 // Reads settings from the environment (and .env in development) once, at startup.
 // If something required is missing, the app refuses to start instead of failing later.
@@ -22,6 +24,24 @@ const envSchema = z.object({
   // Geo lookup: how long each provider gets (ms), and how long to skip a provider after it fails.
   GEO_TIMEOUT_MS: z.coerce.number().int().min(100).max(10_000).default(1500),
   GEO_COOLDOWN_MS: z.coerce.number().int().min(0).default(30_000),
+  // Local demos only: a public IP to look up when the visitor's IP is local (empty = off).
+  GEO_DEMO_PUBLIC_IP: z
+    .string()
+    .trim()
+    .default('')
+    .refine((value) => value === '' || isLocatableIp(value), 'Must be a public IP address, or empty')
+    .transform((value) => value || undefined),
+  // Demos and probes: providers to treat as down, comma-separated (e.g. "ip-api.com"). Empty = none.
+  GEO_PROVIDERS_DOWN: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.enum(GEO_PROVIDER_NAMES))),
   // Confirmation email: "console" writes it to the log ($0). "fail" makes every send fail (for demos).
   EMAIL_MODE: z.enum(['console', 'fail']).default('console'),
   // How often the background worker checks for due jobs.

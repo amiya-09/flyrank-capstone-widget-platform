@@ -1,0 +1,13 @@
+{
+  "//": "Type-checks the browser widget (widget/widget.js) against the DOM, with no output. Run by npm run typecheck.",
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["ES2018", "DOM"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true
+  },
+  "include": ["widget"]
+}

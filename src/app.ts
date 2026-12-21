@@ -1,4 +1,5 @@
 import express, { type Express } from 'express';
+import { loadWidgetBundle, type WidgetBundle } from './delivery/widgetBundle';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
 import type { RateLimitSettings } from './middleware/rateLimits';
@@ -18,6 +19,8 @@ export interface AppDependencies {
   submissions: SubmissionService;
   // Public submission limits (RATE_LIMIT_* in .env.example). Defaults: 10 per IP and 100 per widget, per minute.
   rateLimits?: RateLimitSettings;
+  // The widget script served to websites. Default: widget/widget.js, read once.
+  widgetBundle?: WidgetBundle;
   // Express "trust proxy" setting (see TRUST_PROXY in .env.example). Default: don't trust.
   trustProxy?: boolean | number | string;
 }
@@ -38,6 +41,7 @@ export function createApp(deps: AppDependencies): Express {
       publicWidgets: deps.publicWidgets,
       submissions: deps.submissions,
       rateLimits: deps.rateLimits ?? { perIpPerMinute: 10, perWidgetPerMinute: 100 },
+      widgetBundle: deps.widgetBundle ?? loadWidgetBundle(),
     }),
   );
 

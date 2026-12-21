@@ -13,6 +13,8 @@ RUN npm ci
 
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
+# The browser widget is served as-is (no build step); the server reads it at startup.
+COPY widget ./widget
 RUN npm run build && npm prune --omit=dev
 
 ENV NODE_ENV=production

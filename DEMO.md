@@ -38,7 +38,7 @@ Rehearse it twice before the real thing. I rehearsed every step twice without Do
 
 4. **Open one browser window**, ready to go to `http://localhost:4000`.
 
-Checks before you start: `curl $API/health` says `"database":"up"`, and the log's first lines don't start with `demo:` (no switch is on except the stand-in IP).
+Checks before you start: `curl $API/health` says `"database":"up"`, and the only `demo:` line at the top of the log is `demo: local visitor IPs are geo-located as GEO_DEMO_PUBLIC_IP`. Any other `demo:` line means a switch was left on.
 
 ## The 6 minutes
 

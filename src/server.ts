@@ -1,13 +1,17 @@
 import { createApp } from './app';
 import { loadEnv, parseTrustProxy } from './config/env';
+import { createConsoleEmailSender, createFailingEmailSender } from './email/emailSender';
 import { createGeoChain } from './geo/geoChain';
 import { createIpApiComProvider, createIpapiCoProvider } from './geo/providers';
+import { createJobWorker } from './jobs/worker';
 import { prisma } from './lib/prisma';
+import { createJobRepository } from './repositories/job.repository';
 import { createUserRepository } from './repositories/user.repository';
 import { createPublicWidgetRepository } from './repositories/publicWidget.repository';
 import { createSubmissionRepository } from './repositories/submission.repository';
 import { createWidgetRepository } from './repositories/widget.repository';
 import { createAuthService } from './services/auth.service';
+import { CONFIRMATION_EMAIL, createConfirmationEmailHandler } from './services/notification.service';
 import { createSubmissionService } from './services/submission.service';
 import { createWidgetService } from './services/widget.service';
 
@@ -48,6 +52,19 @@ const app = createApp({
   trustProxy: parseTrustProxy(env.TRUST_PROXY),
 });
 
+// Background worker: sends confirmation emails from the job table, with retries.
+// It runs inside the API process; a failed email never affects the submission.
+const worker = createJobWorker({
+  jobs: createJobRepository(prisma),
+  handlers: {
+    [CONFIRMATION_EMAIL]: createConfirmationEmailHandler({
+      prisma,
+      email: env.EMAIL_MODE === 'fail' ? createFailingEmailSender() : createConsoleEmailSender(),
+    }),
+  },
+});
+worker.start(env.JOB_POLL_INTERVAL_MS);
+
 const server = app.listen(env.PORT, () => {
   console.log(`API listening on http://localhost:${env.PORT}`);
 });
@@ -56,7 +73,11 @@ const server = app.listen(env.PORT, () => {
 function shutdown(signal: string): void {
   console.log(`${signal} received, shutting down`);
   server.close(() => {
-    void prisma.$disconnect().finally(() => process.exit(0));
+    // Let an email being sent right now finish before closing the database pool.
+    void worker
+      .stop()
+      .then(() => prisma.$disconnect())
+      .finally(() => process.exit(0));
   });
 }
 

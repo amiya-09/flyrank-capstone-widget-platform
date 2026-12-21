@@ -2,7 +2,7 @@ import { createApp } from './app';
 import { loadEnv, parseTrustProxy } from './config/env';
 import { createConsoleEmailSender, createFailingEmailSender } from './email/emailSender';
 import { createGeoChain } from './geo/geoChain';
-import { createIpApiComProvider, createIpapiCoProvider } from './geo/providers';
+import { createIpApiComProvider, createIpapiCoProvider, switchOffProviders } from './geo/providers';
 import { createJobWorker } from './jobs/worker';
 import { prisma } from './lib/prisma';
 import { createDashboardRepository } from './repositories/dashboard.repository';
@@ -43,9 +43,10 @@ const app = createApp({
     submissions: createSubmissionRepository(prisma),
     // Provider A, then provider B, then save without a location.
     geo: createGeoChain({
-      providers: [createIpApiComProvider(), createIpapiCoProvider()],
+      providers: switchOffProviders([createIpApiComProvider(), createIpapiCoProvider()], env.GEO_PROVIDERS_DOWN),
       timeoutMs: env.GEO_TIMEOUT_MS,
       cooldownMs: env.GEO_COOLDOWN_MS,
+      demoPublicIp: env.GEO_DEMO_PUBLIC_IP,
     }),
   }),
   rateLimits: {
@@ -70,6 +71,12 @@ worker.start(env.JOB_POLL_INTERVAL_MS);
 
 const server = app.listen(env.PORT, () => {
   console.log(`API listening on http://localhost:${env.PORT}`);
+  // Demo switches are loud on purpose, so nobody forgets one is on.
+  if (env.GEO_PROVIDERS_DOWN.length > 0) {
+    console.warn(`demo: geo provider(s) switched off by GEO_PROVIDERS_DOWN: ${env.GEO_PROVIDERS_DOWN.join(', ')}`);
+  }
+  if (env.GEO_DEMO_PUBLIC_IP) console.warn('demo: local visitor IPs are geo-located as GEO_DEMO_PUBLIC_IP');
+  if (env.EMAIL_MODE === 'fail') console.warn('demo: EMAIL_MODE=fail, every confirmation email will fail');
 });
 
 // Finish in-flight requests and close the DB pool when Docker or Ctrl+C stops us.

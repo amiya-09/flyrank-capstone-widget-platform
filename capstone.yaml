@@ -7,6 +7,12 @@ seed: docker compose exec -T api node dist/seed/run.js
 # Tests need Postgres (docker compose up -d db) and, once, Playwright's Chromium for the browser tests.
 test: npm ci && npx playwright install chromium && npm test
 base_url: http://localhost:3000
+# Probes 4 and 5 (restart only the API with a switch on; see DEMO.md):
+#   provider A down:   GEO_PROVIDERS_DOWN=ip-api.com docker compose up -d api
+#   both down:         GEO_PROVIDERS_DOWN=ip-api.com,ipapi.co docker compose up -d api
+#   email throws:      EMAIL_MODE=fail docker compose up -d api
+#   back to normal:    docker compose up -d api
+# Visitors on a laptop have local IPs, which are never geo-located: set GEO_DEMO_PUBLIC_IP in .env to see a location.
 # Demo customer website on a second origin (started by docker compose): http://localhost:4000/?widget={widgetId}
 endpoints:
   - method: GET

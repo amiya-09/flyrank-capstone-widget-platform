@@ -53,3 +53,20 @@ export function createIpapiCoProvider(fetchFn: FetchFn = fetch): GeoProvider {
     },
   };
 }
+
+export const GEO_PROVIDER_NAMES = ['ip-api.com', 'ipapi.co'] as const;
+export type GeoProviderName = (typeof GEO_PROVIDER_NAMES)[number];
+
+// For demos and the evaluator's probe: replaces each provider named in GEO_PROVIDERS_DOWN with
+// one that always fails, exactly as if that service were down. Everything else (the chain,
+// the fallback, the cool-down, the log lines) runs as normal.
+export function switchOffProviders(providers: GeoProvider[], down: readonly string[]): GeoProvider[] {
+  return providers.map((provider) =>
+    down.includes(provider.name)
+      ? {
+          name: provider.name,
+          lookup: () => Promise.reject(new Error('switched off by GEO_PROVIDERS_DOWN')),
+        }
+      : provider,
+  );
+}

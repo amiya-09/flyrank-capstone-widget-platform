@@ -72,6 +72,30 @@ describe('geo settings', () => {
   it('refuse a timeout so long it would hang every submission', () => {
     expect(() => loadEnv({ ...valid, GEO_TIMEOUT_MS: '60000' })).toThrow(/GEO_TIMEOUT_MS/);
   });
+
+  it('have no demo switches on by default', () => {
+    const env = loadEnv(valid);
+    expect(env.GEO_DEMO_PUBLIC_IP).toBeUndefined();
+    expect(env.GEO_PROVIDERS_DOWN).toEqual([]);
+  });
+
+  it('read GEO_PROVIDERS_DOWN as a list of known provider names', () => {
+    expect(loadEnv({ ...valid, GEO_PROVIDERS_DOWN: 'ip-api.com' }).GEO_PROVIDERS_DOWN).toEqual(['ip-api.com']);
+    expect(loadEnv({ ...valid, GEO_PROVIDERS_DOWN: ' ip-api.com , ipapi.co ' }).GEO_PROVIDERS_DOWN).toEqual([
+      'ip-api.com',
+      'ipapi.co',
+    ]);
+  });
+
+  it('refuse a provider name with a typo, so a demo switch can never silently do nothing', () => {
+    expect(() => loadEnv({ ...valid, GEO_PROVIDERS_DOWN: 'ip-api' })).toThrow(/GEO_PROVIDERS_DOWN/);
+  });
+
+  it('refuse a local address as GEO_DEMO_PUBLIC_IP', () => {
+    expect(loadEnv({ ...valid, GEO_DEMO_PUBLIC_IP: '81.2.69.142' }).GEO_DEMO_PUBLIC_IP).toBe('81.2.69.142');
+    expect(() => loadEnv({ ...valid, GEO_DEMO_PUBLIC_IP: '192.168.1.5' })).toThrow(/GEO_DEMO_PUBLIC_IP/);
+    expect(() => loadEnv({ ...valid, GEO_DEMO_PUBLIC_IP: 'not-an-ip' })).toThrow(/GEO_DEMO_PUBLIC_IP/);
+  });
 });
 
 describe('email settings', () => {

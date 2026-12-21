@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { createGeoChain } from '../../src/geo/geoChain';
+import { switchOffProviders } from '../../src/geo/providers';
 import { disconnectDatabase, prisma, resetDatabase } from '../helpers/db';
 import { answerA, answerB, FakeGeoProvider } from '../helpers/fakeGeo';
 import { registerOwner } from '../helpers/owners';
@@ -141,5 +142,59 @@ describe('geo enrichment on a real submission', () => {
     expect(res.status).toBe(201);
     expect(await storedRow(res.body.submission.id)).toMatchObject({ country: null, city: null, geoSource: null });
     expect(providerA.calls).toEqual([]);
+  });
+});
+
+// The live demo and the evaluator's probe 4, on a laptop: the visitor is on a local address,
+// GEO_DEMO_PUBLIC_IP stands in for it, and GEO_PROVIDERS_DOWN switches provider A off.
+describe('demo switches on a real submission', () => {
+  const DEMO_IP = '81.2.69.142';
+  const LOCAL_VISITOR = '172.18.0.1';
+
+  function demoApp(down: string[]) {
+    const geo = createGeoChain({
+      providers: switchOffProviders([providerA, providerB], down),
+      timeoutMs: 50,
+      cooldownMs: 0,
+      demoPublicIp: DEMO_IP,
+      log: (line) => logs.push(line),
+    });
+    return buildTestApp({ trustProxy: 1, geo }).app;
+  }
+
+  function submitFrom(demo: ReturnType<typeof demoApp>) {
+    return request(demo)
+      .post(`/submissions/${widgetId}`)
+      .set('X-Forwarded-For', LOCAL_VISITOR)
+      .send({ data: { email: 'visitor@example.com' } });
+  }
+
+  it('a local visitor is located through GEO_DEMO_PUBLIC_IP, but their real IP is what is stored', async () => {
+    const res = await submitFrom(demoApp([]));
+
+    expect(res.status).toBe(201);
+    expect(providerA.calls).toEqual([DEMO_IP]);
+    expect(await storedRow(res.body.submission.id)).toEqual({
+      country: 'India',
+      city: 'Jaipur',
+      geoSource: 'ip-api.com',
+      ipAddress: LOCAL_VISITOR,
+    });
+  });
+
+  it('GEO_PROVIDERS_DOWN=ip-api.com -> provider B enriches the submission', async () => {
+    const res = await submitFrom(demoApp(['ip-api.com']));
+
+    expect(res.status).toBe(201);
+    expect(providerA.calls).toEqual([]);
+    expect((await storedRow(res.body.submission.id)).geoSource).toBe('ipapi.co');
+    expect(logs).toEqual(['geo: ip-api.com failed (switched off by GEO_PROVIDERS_DOWN), trying ipapi.co']);
+  });
+
+  it('both switched off -> stored anyway, without a location', async () => {
+    const res = await submitFrom(demoApp(['ip-api.com', 'ipapi.co']));
+
+    expect(res.status).toBe(201);
+    expect(await storedRow(res.body.submission.id)).toMatchObject({ country: null, city: null, geoSource: null });
   });
 });

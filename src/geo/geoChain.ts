@@ -8,6 +8,9 @@ export interface GeoChainOptions {
   timeoutMs: number;
   // After a provider fails, skip it for this long so visitors don't each wait out its timeout.
   cooldownMs: number;
+  // Local demos only: a public IP to look up instead when the visitor's IP is a local one
+  // (127.0.0.1, or Docker's 172.x). The visitor's real IP is still what is stored and rate-limited.
+  demoPublicIp?: string;
   // Injectable for tests.
   now?: () => number;
   log?: (line: string) => void;
@@ -65,7 +68,8 @@ export function createGeoChain(options: GeoChainOptions): GeoLookup {
   const coolingUntil = new Map<string, number>();
 
   return {
-    async locate(ip) {
+    async locate(visitorIp) {
+      const ip = !isLocatableIp(visitorIp) && options.demoPublicIp ? options.demoPublicIp : visitorIp;
       if (!isLocatableIp(ip)) return NOTHING;
 
       for (const [index, provider] of providers.entries()) {

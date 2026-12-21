@@ -1,4 +1,4 @@
-import { createIpApiComProvider, createIpapiCoProvider } from '../../src/geo/providers';
+import { createIpApiComProvider, createIpapiCoProvider, switchOffProviders } from '../../src/geo/providers';
 import type { FetchFn } from '../../src/geo/types';
 
 // A fetch stand-in: no network. Records the URL and returns the given status and body.
@@ -65,5 +65,27 @@ describe('ipapi.co adapter (provider B)', () => {
 
     await createIpapiCoProvider(fn).lookup('2001:db8::1', signal);
     expect(urls).toEqual(['https://ipapi.co/2001%3Adb8%3A%3A1/json/']);
+  });
+});
+
+describe('GEO_PROVIDERS_DOWN (switchOffProviders)', () => {
+  const real = (name: string) => ({ name, lookup: () => Promise.resolve({ country: 'India', city: 'Jaipur' }) });
+
+  it('makes the named provider fail like a dead service, and leaves the others alone', async () => {
+    const [a, b] = switchOffProviders([real('ip-api.com'), real('ipapi.co')], ['ip-api.com']);
+
+    expect(a!.name).toBe('ip-api.com');
+    await expect(a!.lookup('203.0.113.50', new AbortController().signal)).rejects.toThrow(
+      'switched off by GEO_PROVIDERS_DOWN',
+    );
+    await expect(b!.lookup('203.0.113.50', new AbortController().signal)).resolves.toEqual({
+      country: 'India',
+      city: 'Jaipur',
+    });
+  });
+
+  it('changes nothing when the list is empty', () => {
+    const providers = [real('ip-api.com'), real('ipapi.co')];
+    expect(switchOffProviders(providers, [])).toEqual(providers);
   });
 });

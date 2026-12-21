@@ -65,6 +65,8 @@ Admin and public routes live in **separate folders** (`src/routes/admin/`, `src/
 
 `README.md` (architecture diagram, run + seed steps, API docs, honest limitations), `capstone.yaml` (run, seed, test, base_url, endpoints), `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`, plus an MIT `LICENSE`.
 
+`DEMO.md` is the 6-minute demo and the six acceptance probes. The demo switches (`GEO_PROVIDERS_DOWN`, `GEO_DEMO_PUBLIC_IP`, `EMAIL_MODE=fail`) are environment variables, empty by default; never add a live endpoint for them.
+
 ## Commands
 
 ```bash

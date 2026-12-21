@@ -151,3 +151,34 @@ Both are written down in the README.
 **Honest limits.** The lookup happens before the save, so the worst case adds about 3 seconds. The free tiers are small: ip-api.com allows 45 a minute over plain HTTP, and ipapi.co has a daily cap. Both are in the README.
 
 **Where AI helped:** writing the adapters, the chain and the 38 new tests. I chose to look up before saving rather than in a background job, and I asked for the cool-down and the "never fail" mutation check.
+
+## Piece 6: Confirmation email as a background job
+
+**What I built:** a thank-you email to the visitor after they sign up, sent by a background worker from a job table in Postgres. The brief's rule is that a failing email must never stop the submission from being saved, and the design makes that true.
+
+**How it works:**
+
+1. When a submission is saved, a `Job` row ("send the confirmation email for submission X") is written in the same transaction. Either both rows exist or neither does, so a crash can't leave a signup with no email planned.
+2. The visitor gets their 201 immediately. Nobody waits for email.
+3. A worker inside the API checks the job table every 2 seconds. It claims due jobs and sends the email to the address from the form's first email field.
+4. If sending fails, the job goes back to "pending" with a later `runAt`: 10 seconds, then 60 seconds. After 3 failed tries it is marked failed.
+5. Through all of this, the submission row itself is never touched. Only its `notificationStatus` moves from `pending` to `sent`, `failed`, or `skipped` (when the form has no email field).
+
+**Why Postgres and not a queue service?** We already have Postgres, and the project has to cost $0 with nothing extra to run. Postgres has exactly the feature a job queue needs: `FOR UPDATE SKIP LOCKED`. When a worker claims jobs, it locks those rows. Any other worker skips locked rows instead of waiting, so two workers can never take the same job. The claim is one `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING ...` statement.
+
+**My first concurrency test was too weak.** I removed `SKIP LOCKED` to check that the "two workers never send the same email" test would fail. It still passed. Two workers with a 5 ms pause between sends almost never claimed at the same instant, so the race never happened. I rewrote it: 40 jobs, four workers claiming at the same moment, over and over, counting how many times each job ran. Without the lock, it failed in 3 of 3 runs, because jobs ran twice. With the lock, it passed in 3 of 3. A concurrency test that can't fail proves nothing. You have to make the race likely and then check it actually bites.
+
+**What if a worker crashes mid-send?** Its job would sit in "running" forever. So a job locked more than 5 minutes ago counts as abandoned and is picked up again. That makes email "at least once": in a rare crash the visitor could get a second email. I wrote that in the README rather than pretend it's exactly once.
+
+**Time zones.** Prisma stores timestamps in UTC without a time zone. So in raw SQL I compare against `now() AT TIME ZONE 'UTC'`, never bare `now()`, which would depend on the database session's time zone setting.
+
+**Small things:**
+
+- The email sits behind an `EmailSender` interface. The default sender writes one log line with the address masked (`v***@example.com`), so it's $0.
+- `EMAIL_MODE=fail` makes every send fail, for the demo.
+- A bug in one job doesn't stop the other jobs in the same pass.
+- On shutdown the worker finishes the email it's sending before the database closes.
+
+**On the real server** with `EMAIL_MODE=fail`, the submission answered 201 in 0.014 seconds. Over the next minute and a bit, the log showed three failed tries and "giving up", and the row ended as `notificationStatus: failed`, still stored.
+
+**Where AI helped:** writing the worker, the repository SQL and the 22 new tests. I asked for the "remove `SKIP LOCKED` and watch it fail" check, and that's what showed the first test was too weak.

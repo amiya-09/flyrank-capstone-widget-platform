@@ -21,5 +21,14 @@ module.exports = {
       globalSetup: '<rootDir>/tests/setup/globalSetup.ts',
       setupFiles: ['<rootDir>/tests/setup/useTestDatabase.ts'],
     },
+    {
+      // A real headless Chromium on a customer page served from a second origin.
+      // Needs Playwright's Chromium once: npx playwright install chromium
+      ...shared,
+      displayName: 'browser',
+      roots: ['<rootDir>/tests/browser'],
+      globalSetup: '<rootDir>/tests/setup/globalSetup.ts',
+      setupFiles: ['<rootDir>/tests/setup/useTestDatabase.ts'],
+    },
   ],
 };

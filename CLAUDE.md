@@ -73,6 +73,8 @@ docker compose up -d db     # only Postgres, for local development
 npm run dev                 # API with auto-restart (needs .env, see .env.example)
 npm test                    # Jest: unit + integration (needs Postgres and TEST_DATABASE_URL)
 npx jest --selectProjects unit   # only the tests that need no database
+npx jest --selectProjects browser  # real Chromium on the demo customer site (npx playwright install chromium once)
+npm run customer-site       # demo customer website on :4000 (open /?widget=<id>)
 npm run typecheck           # strict TypeScript check (src + tests)
 npm run build               # compile to dist/
 npm run db:migrate          # apply migrations (prisma migrate deploy)

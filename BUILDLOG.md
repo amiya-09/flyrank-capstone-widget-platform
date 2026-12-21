@@ -266,7 +266,7 @@ I left the visitor IP out. The owner doesn't need it, and the less personal data
 
 **Why a cursor instead of page numbers.** With `?page=2`, the database skips the first 20 rows and returns the next 20. If a new signup arrives while the owner is reading page 1, everything shifts down by one, and the first row of page 2 is a row they already saw. So instead, each page ends with a `nextCursor`, which is the time and id of the last signup on the page. The next page simply asks for "older than that one". New signups land at the top and can't push anything around. A test adds a signup between two page loads and checks that page 2 is exactly what it should be.
 
-The id matters too. Two submissions can arrive in the same millisecond. If the cursor only held the time, "older than 08:00:00.000" would skip the other rows from that same millisecond. A test with three submissions at exactly the same moment caught this: when I took the id tie-break out, one row went missing.
+The id matters too. Two submissions can arrive in the same millisecond. If the cursor only held the time, "older than 08:00:00.000" would skip the other rows from that same millisecond. A test with three submissions at exactly the same moment caught this. When I took the id tie-break out, paging through 5 signups returned only 3: two signups from that millisecond silently vanished.
 
 **The stats.** For the last 7 to 90 days (default 30), counted in whole UTC days:
 

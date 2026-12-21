@@ -43,6 +43,13 @@ describe('Demo seed', () => {
       'Fresh bakes newsletter',
     ]);
     expect(result.widgets.map((w) => w.title)).toEqual(['Fresh bakes newsletter', 'Order a custom cake']);
+
+    // Inside one transaction the database's now() is the same for every row, so without
+    // explicit times both widgets would tie and "newest first" would be a coin toss.
+    const widgets = await prisma.widget.findMany({ orderBy: { createdAt: 'asc' } });
+    const oldestSubmission = await prisma.submission.findFirst({ orderBy: { createdAt: 'asc' } });
+    expect(widgets[0]!.createdAt.getTime()).toBeLessThan(widgets[1]!.createdAt.getTime());
+    expect(widgets[1]!.createdAt.getTime()).toBeLessThan(oldestSubmission!.createdAt.getTime());
   });
 
   it('gives the dashboard real numbers: 12 submissions, unknown locations, and email results', async () => {

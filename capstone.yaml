@@ -8,6 +8,14 @@ endpoints:
   - method: GET
     path: /health
     expect: 200
+  - method: GET
+    path: /widget.js?id={widgetId}
+    note: the loader the embed snippet points at (Cache-Control max-age=300)
+    expect: 200
+  - method: GET
+    path: /widgets/{widgetId}/config
+    note: public widget config (Cache-Control max-age=60 + ETag; 304 on If-None-Match)
+    expect: 200
   - method: OPTIONS
     path: /submissions/{widgetId}
     note: CORS preflight for the widget's form

@@ -184,3 +184,32 @@ I asked how to close that gap. Our code can't do it alone. Sending the email and
 **On the real server** with `EMAIL_MODE=fail`, the submission answered 201 in 0.014 seconds. Over the next minute and a bit, the log showed three failed tries and "giving up", and the row ended as `notificationStatus: failed`, still stored.
 
 **Where AI helped:** writing the worker, the repository SQL and the 22 new tests. I asked for the "remove `SKIP LOCKED` and watch it fail" check, and that's what showed the first test was too weak.
+
+## Piece 7: Widget delivery
+
+**What I built:** the part a customer's website actually downloads. That's a small public config endpoint, the widget script itself, and a tiny loader in between, so the one-line snippet never has to change.
+
+**The caching problem.** A script on someone else's website has two bad options. If you cache it for a long time, a bug fix takes days to reach visitors. If you never cache it, every visitor downloads the whole widget on every page. I split it in two:
+
+1. `/widget.js` is what the snippet points at. It's a few lines that say "the real widget is at `/widget/83a808b4665b/widget.js`". Browsers keep it for 5 minutes.
+2. The real widget lives at a URL with a version in it. The version is the first 12 characters of the SHA-256 of the code, so changing even one character gives a new URL. That file can be cached for a year (`immutable`), because the code at that URL never changes.
+
+A release changes the version, the loader points at the new URL, and within 5 minutes every website has it. I tried this on the real server. I changed one line of CSS and restarted, and the loader moved from `0422d39da677` to `83a808b4665b`. The old URL now redirects to the new one, so a page still holding an old loader doesn't break.
+
+**The config.** `GET /widgets/:id/config` returns what to draw: title, fields, button text, colours and where to send the form. It's cached for 60 seconds, then the browser may keep using it for 5 more minutes while it fetches a fresh copy. It also has an ETag, so an unchanged config costs a 304 with no body. I build the answer field by field instead of sending the database row. That way a new column on the widget table can never leak to the public by accident, and a test checks that no owner id or private setting is in it. If the owner restricted which websites can use the widget, other websites get a 403, so it doesn't even render there.
+
+**The widget on the page.** It's plain JavaScript with no build step, but I still have TypeScript check it against the browser's DOM types (`// @ts-check` plus a small `tsconfig.widget.json`).
+
+- It draws inside a shadow DOM. I tested it on a page whose CSS makes everything green, sets a serif font and hides every input and button. The widget looked exactly the same.
+- Every piece of owner text goes in with `textContent`. A title like `<b>your</b>` shows up as those characters, and never becomes HTML on the customer's page.
+- It adds the hidden `_hp` honeypot field from piece 4.
+- The `Idempotency-Key` belongs to one exact set of answers. If the connection drops and the visitor presses the button again, the same key goes out, so the signup is stored once. If they change their answers, it's a new send with a new key. In the browser check, I made the first send fail with a dropped connection. The retry carried the same key, and the database had exactly one row.
+- It shows the right message for 201, 400 (under each field), 429 and "no answer". It never throws into the host page.
+
+Several snippets on one page share one copy of the widget. The loader puts each widget on a queue (`window.FlyRankWidgetQueue`) and adds the widget's script tag only once. When the widget script arrives, it draws everything on the queue and swaps the queue for one that draws straight away. A unit test runs the real loader against a tiny fake page to check this.
+
+**A small trap in my browser check.** For a floating widget, the box the loader adds has no size, because the card inside floats above the page. So Playwright called it "hidden" and timed out waiting for it. The widget was fine. The check has to wait for the box to exist, not for it to be visible. I'll remember this for the real render test in piece 8.
+
+**Honest limits.** Because of the cache, an owner's edit takes about a minute to show, and a switched-off widget can still be drawn for a few minutes. Its submissions are refused right away, because the submission endpoint never uses the cache. The config and scripts have no rate limit of their own. They're cheap, and their cache headers are meant for a CDN.
+
+**Where AI helped:** writing the loader, the widget and the 25 new tests. I chose the hash-in-the-URL versioning and the redirect for old versions, and I asked for the mutation checks: removing the cache header, sending the raw row and dropping the origin check each made a test fail.

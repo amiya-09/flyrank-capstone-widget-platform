@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, and the confirmation email as a background job with retries. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, the confirmation email as a background job with retries, and widget delivery (a cached public config and a versioned `widget.js`). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -16,9 +16,10 @@ Widget Owner (logged in)
       └─► Dashboard API ◄── submissions + stats
 
 Customer Website (any origin)
-      └─ <script src=".../widget.js?id=123">
-             └─► GET /widgets/:id/config   (public · cached · CORS)
-                    └─► render widget
+      └─ <script src=".../widget.js?id=123">          loader · cached 5 min
+             ├─► GET /widget/<version>/widget.js      the widget · cached 1 year (new code = new URL)
+             └─► GET /widgets/:id/config              public · cached 60 s + ETag · CORS
+                    └─► render the form in a shadow DOM
 
 Website Visitor
       └─► POST /submissions/:widgetId   (public · CORS)
@@ -112,6 +113,30 @@ Widget body:
 - `allowedOrigins` (optional): up to 20 websites allowed to send this widget's form, written as an origin (`https://sweetcrumbs.com`, no path). Stored in a normal form (lowercase, no trailing slash). Empty (the default) means any website.
 - Unknown fields (for example `ownerId`) are refused with 400.
 
+### Widget delivery (public, loaded by customer websites)
+
+No login. These are what a website downloads when it shows a widget.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/widget.js?id=<widgetId>` | The loader the embed snippet points at. A few lines of JavaScript that add an empty box after the snippet and load the current versioned widget (once per page, however many widgets). `Cache-Control: public, max-age=300`. |
+| GET | `/widget/<version>/widget.js` | The widget itself. `<version>` is the first 12 hex characters of the SHA-256 of the code, so new code always gets a new URL. `Cache-Control: public, max-age=31536000, immutable`. An older version answers 302 to the current one (not cached), so a page holding a loader from before a release still works. Anything that isn't a version is a 404. |
+| GET | `/widgets/:widgetId/config` | What the widget draws: `{widget: {id, type, title, description, buttonText, fields, displayOptions}, submitPath}`. No owner data. `Cache-Control: public, max-age=60, stale-while-revalidate=300` and an `ETag`; sending it back in `If-None-Match` gets a 304 with no body. 404 `WIDGET_NOT_FOUND` if unknown or switched off, 403 `ORIGIN_NOT_ALLOWED` for websites not on `allowedOrigins`. |
+
+Both scripts are served with `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: cross-origin`, and also get an `ETag`.
+
+**How a release reaches every website.** The snippet never changes. When `widget/widget.js` changes, the server works out the new version at startup, and the loader points to the new URL. Browsers keep the loader for at most 5 minutes, so within 5 minutes every website loads the new widget. The old file stays cached in browsers, but nothing asks for it any more.
+
+**What the widget does on the page** (`widget/widget.js`, plain JavaScript with no build step, checked by `npm run typecheck` against the browser's DOM types):
+
+- Draws the form inside a shadow DOM, so the website's CSS can't change it and its CSS can't leak out.
+- Sets every piece of owner text with `textContent`, so a title like `<b>Hi</b>` shows those characters and never becomes HTML.
+- `inline` widgets appear where the snippet is; `bottom-right`, `bottom-left` and `center` float above the page and have a close button.
+- Adds the hidden honeypot field `_hp` (off-screen, skipped by the keyboard and screen readers, autofill off).
+- Sends an `Idempotency-Key` with each send. The key belongs to one exact set of answers: pressing the button again with the same answers (after a timeout or dropped connection) reuses it, so the signup is stored once.
+- Shows the success message on 201, the error under each field on 400, "Too many tries, please wait a minute" on 429, and "Couldn't connect" when there is no answer (15 s timeout).
+- Never throws into the host page: if the config can't be loaded, it logs one console warning and draws nothing.
+
 ### Submissions (public, called by the widget on a customer's website)
 
 No login. Open to the whole internet, protected by the checks below.
@@ -155,6 +180,8 @@ Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429
 - **ip-api.com's free tier is plain HTTP and 45 lookups a minute; ipapi.co's free tier has a daily cap.** Fine for a demo, not for real traffic. A paid plan or a local GeoIP database would replace them behind the same `GeoProvider` interface.
 - **Email is at least once on our side.** If the API crashes after sending an email but before marking the job done, the job is picked up again after 5 minutes. Our database can't know whether that email went out, so it is sent again. To stop the visitor getting it twice, every try of the same email carries the same `idempotencyKey` (`confirmation-email-<job id>`). A provider that supports idempotency keys, such as [Resend](https://resend.com/docs/api-reference/emails/send-email) (24-hour window, longer than our ~6 minutes of retries), drops the repeat. The console sender only prints the key, so with it the duplicate is still possible.
 - **The worker runs inside the API process, and email is only a log line.** A separate worker process and a real provider (SMTP, Mailpit) would plug in behind the same `EmailSender` interface.
+- **Owner changes reach visitors within about a minute, not instantly.** The config is cached for 60 seconds, and browsers may show the old copy for up to 5 more minutes while they fetch a new one in the background. That includes switching a widget off: it can still be drawn for a few minutes, but its submissions are refused right away (404), because the submission endpoint never uses the cache.
+- **The config and the scripts have no rate limit of their own.** They are cheap (one lookup by primary key, or a file kept in memory) and their cache headers are made for a CDN, which is where they would sit in production. The submission endpoint, which writes to the database, is rate-limited.
 - **The honeypot only stops simple bots.** A bot that renders the page like a browser can leave the hidden field empty. Rate limits still cap it; a stronger option would be a signed, time-stamped form token.
 
 ## Project layout
@@ -172,10 +199,12 @@ src/
   jobs/               the background job worker (claims due jobs, retries with backoff)
   email/              EmailSender interface and the console sender
   geo/                GeoProvider interface, the two providers and the fallback chain
+  delivery/           reads widget/widget.js, works out its version, builds the loader
   routes/
     health.routes.ts  GET /health
     admin/            owner routes (auth.routes.ts; login check applied here)
-    public/           open-internet routes only (submissions.routes.ts; CORS + rate limits applied here)
+    public/           open-internet routes only (widget scripts, config, submissions; CORS + rate limits applied here)
+widget/widget.js      the browser widget served to customer websites (plain JavaScript, no build step)
 prisma/               schema and migrations
 tests/
   unit/               no database needed

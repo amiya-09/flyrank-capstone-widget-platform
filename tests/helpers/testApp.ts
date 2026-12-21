@@ -4,11 +4,13 @@ import { createGeoChain } from '../../src/geo/geoChain';
 import type { GeoLookup } from '../../src/geo/types';
 import { prisma } from '../../src/lib/prisma';
 import type { RateLimitSettings } from '../../src/middleware/rateLimits';
+import { createDashboardRepository } from '../../src/repositories/dashboard.repository';
 import { createPublicWidgetRepository } from '../../src/repositories/publicWidget.repository';
 import { createSubmissionRepository } from '../../src/repositories/submission.repository';
 import { createUserRepository } from '../../src/repositories/user.repository';
 import { createWidgetRepository } from '../../src/repositories/widget.repository';
 import { createAuthService, type AuthService } from '../../src/services/auth.service';
+import { createDashboardService } from '../../src/services/dashboard.service';
 import { createSubmissionService } from '../../src/services/submission.service';
 import { createWidgetService } from '../../src/services/widget.service';
 
@@ -20,7 +22,13 @@ export const TEST_JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long'
 // production uses 12 (BCRYPT_ROUNDS).
 // Rate limits are high by default so ordinary tests never hit them; the rate-limit tests pass low ones.
 export function buildTestApp(
-  options: { trustProxy?: boolean | number | string; rateLimits?: RateLimitSettings; geo?: GeoLookup } = {},
+  options: {
+    trustProxy?: boolean | number | string;
+    rateLimits?: RateLimitSettings;
+    geo?: GeoLookup;
+    // A fixed clock for the dashboard stats tests.
+    now?: () => Date;
+  } = {},
 ): {
   app: Express;
   auth: AuthService;
@@ -42,6 +50,7 @@ export function buildTestApp(
     auth,
     widgets,
     publicWidgets: createPublicWidgetRepository(prisma),
+    dashboard: createDashboardService({ dashboard: createDashboardRepository(prisma), now: options.now }),
     // No geo providers by default (no network in tests); the geo tests pass fake ones.
     submissions: createSubmissionService({
       submissions: createSubmissionRepository(prisma),

@@ -1,8 +1,14 @@
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { unusedAuth, unusedPublicWidgets, unusedSubmissions, unusedWidgets } from '../helpers/fakes';
+import { unusedAuth, unusedDashboard, unusedPublicWidgets, unusedSubmissions, unusedWidgets } from '../helpers/fakes';
 
-const fakes = { auth: unusedAuth, widgets: unusedWidgets, publicWidgets: unusedPublicWidgets, submissions: unusedSubmissions };
+const fakes = {
+  auth: unusedAuth,
+  widgets: unusedWidgets,
+  publicWidgets: unusedPublicWidgets,
+  submissions: unusedSubmissions,
+  dashboard: unusedDashboard,
+};
 
 const healthyDb = async (): Promise<void> => {};
 const deadDb = async (): Promise<void> => {

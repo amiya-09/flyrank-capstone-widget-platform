@@ -5,12 +5,14 @@ import { createGeoChain } from './geo/geoChain';
 import { createIpApiComProvider, createIpapiCoProvider } from './geo/providers';
 import { createJobWorker } from './jobs/worker';
 import { prisma } from './lib/prisma';
+import { createDashboardRepository } from './repositories/dashboard.repository';
 import { createJobRepository } from './repositories/job.repository';
 import { createUserRepository } from './repositories/user.repository';
 import { createPublicWidgetRepository } from './repositories/publicWidget.repository';
 import { createSubmissionRepository } from './repositories/submission.repository';
 import { createWidgetRepository } from './repositories/widget.repository';
 import { createAuthService } from './services/auth.service';
+import { createDashboardService } from './services/dashboard.service';
 import { CONFIRMATION_EMAIL, createConfirmationEmailHandler } from './services/notification.service';
 import { createSubmissionService } from './services/submission.service';
 import { createWidgetService } from './services/widget.service';
@@ -36,6 +38,7 @@ const app = createApp({
   auth,
   widgets,
   publicWidgets: createPublicWidgetRepository(prisma),
+  dashboard: createDashboardService({ dashboard: createDashboardRepository(prisma) }),
   submissions: createSubmissionService({
     submissions: createSubmissionRepository(prisma),
     // Provider A, then provider B, then save without a location.

@@ -4,7 +4,7 @@ A backend that lets a business create a widget (a signup form, a call-to-action,
 
 FlyRank backend track capstone. Built with Node.js, TypeScript, Express 5, PostgreSQL and Prisma.
 
-> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, the confirmation email as a background job with retries, widget delivery (a cached public config and a versioned `widget.js`), and a demo customer website with a real-browser test. Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
+> **Status:** work in progress. Done so far: the skeleton (health check, error handling, Docker setup), owner sign-up and login, widget management with embed snippets, the public submission endpoint (CORS, validation, duplicate-send protection), abuse protection (rate limits and a honeypot), geo enrichment with a fallback provider, the confirmation email as a background job with retries, widget delivery (a cached public config and a versioned `widget.js`), a demo customer website with a real-browser test, and the owner dashboard (paged submissions and stats). Features are being added piece by piece; see [EVIDENCE.md](EVIDENCE.md) for what is done and proven.
 
 ## Architecture (planned)
 
@@ -123,6 +123,19 @@ Widget body:
 - `allowedOrigins` (optional): up to 20 websites allowed to send this widget's form, written as an origin (`https://sweetcrumbs.com`, no path). Stored in a normal form (lowercase, no trailing slash). Empty (the default) means any website.
 - Unknown fields (for example `ownerId`) are refused with 400.
 
+### Dashboard (owner only)
+
+Both routes need `Authorization: Bearer <token>`. Every query filters by the owner id from the token, so an owner only ever sees their own submissions and numbers. Someone else's widget answers **404**, exactly like a widget that doesn't exist. Unknown query parameters (for example `?ownerId=`) are refused with 400.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/widgets/:id/submissions?limit=20&cursor=...` | One widget's submissions, newest first. `limit` is 1 to 100 (default 20). Returns `{submissions: [{id, createdAt, data, country, city, geoSource, notificationStatus}], nextCursor}`. Pass `nextCursor` back as `cursor` for the next page; `null` means the last page. The visitor IP is never shown. |
+| GET | `/dashboard/stats?days=30` | Numbers across all my widgets for the last `days` days (7 to 90, default 30), counted in whole UTC days including today. Returns `period {days, from, to, timezone}`, `totals {allTime, inPeriod}`, `perDay` (every day, 0 when empty), `perWidget` (every widget, also those with no submissions), `countries` (top 10, `country: null` means no location) and `emails {pending, sent, failed, skipped}`. |
+
+**Why a cursor and not page numbers.** The cursor is the time and id of the last submission on the page. The next page is "older than that one", so signups arriving while the owner pages through never push a row onto the next page (shown twice) or past it (missed). The id breaks ties between submissions from the same millisecond. The query uses the `(widgetId, createdAt)` index, so a page costs the same however deep it is.
+
+Errors: 400 `VALIDATION_ERROR` for a bad `limit` or `days`, 400 `INVALID_CURSOR` for a cursor that didn't come from us, 404 `WIDGET_NOT_FOUND`.
+
 ### Widget delivery (public, loaded by customer websites)
 
 No login. These are what a website downloads when it shows a widget.
@@ -191,6 +204,7 @@ Rate limit answers carry `RateLimit` and `RateLimit-Policy` headers, and the 429
 - **Email is at least once on our side.** If the API crashes after sending an email but before marking the job done, the job is picked up again after 5 minutes. Our database can't know whether that email went out, so it is sent again. To stop the visitor getting it twice, every try of the same email carries the same `idempotencyKey` (`confirmation-email-<job id>`). A provider that supports idempotency keys, such as [Resend](https://resend.com/docs/api-reference/emails/send-email) (24-hour window, longer than our ~6 minutes of retries), drops the repeat. The console sender only prints the key, so with it the duplicate is still possible.
 - **The worker runs inside the API process, and email is only a log line.** A separate worker process and a real provider (SMTP, Mailpit) would plug in behind the same `EmailSender` interface.
 - **Owner changes reach visitors within about a minute, not instantly.** The config is cached for 60 seconds, and browsers may show the old copy for up to 5 more minutes while they fetch a new one in the background. That includes switching a widget off: it can still be drawn for a few minutes, but its submissions are refused right away (404), because the submission endpoint never uses the cache.
+- **Dashboard stats are computed on every request.** They are five small SQL queries over the owner's rows, fine for thousands of submissions. At millions, I would keep daily totals in a summary table updated as submissions arrive.
 - **The config and the scripts have no rate limit of their own.** They are cheap (one lookup by primary key, or a file kept in memory) and their cache headers are made for a CDN, which is where they would sit in production. The submission endpoint, which writes to the database, is rate-limited.
 - **The honeypot only stops simple bots.** A bot that renders the page like a browser can leave the hidden field empty. Rate limits still cap it; a stronger option would be a signed, time-stamped form token.
 

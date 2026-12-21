@@ -8,6 +8,7 @@ import { adminRouter } from './routes/admin';
 import { healthRouter } from './routes/health.routes';
 import { publicRouter } from './routes/public';
 import type { AuthService } from './services/auth.service';
+import type { DashboardService } from './services/dashboard.service';
 import type { SubmissionService } from './services/submission.service';
 import type { WidgetService } from './services/widget.service';
 
@@ -17,6 +18,8 @@ export interface AppDependencies {
   widgets: WidgetService;
   publicWidgets: PublicWidgetRepository;
   submissions: SubmissionService;
+  // Owner dashboard: submissions list and stats.
+  dashboard: DashboardService;
   // Public submission limits (RATE_LIMIT_* in .env.example). Defaults: 10 per IP and 100 per widget, per minute.
   rateLimits?: RateLimitSettings;
   // The widget script served to websites. Default: widget/widget.js, read once.
@@ -47,7 +50,7 @@ export function createApp(deps: AppDependencies): Express {
 
   // Small limit on purpose: owner requests are small JSON documents, not files.
   app.use(express.json({ limit: '10kb' }));
-  app.use(adminRouter({ auth: deps.auth, widgets: deps.widgets }));
+  app.use(adminRouter({ auth: deps.auth, widgets: deps.widgets, dashboard: deps.dashboard }));
 
   app.use(notFound);
   app.use(errorHandler);

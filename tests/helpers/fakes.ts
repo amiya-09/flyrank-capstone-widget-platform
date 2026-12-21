@@ -1,5 +1,6 @@
 import type { PublicWidgetRepository } from '../../src/repositories/publicWidget.repository';
 import type { AuthService } from '../../src/services/auth.service';
+import type { DashboardService } from '../../src/services/dashboard.service';
 import type { SubmissionService } from '../../src/services/submission.service';
 import type { WidgetService } from '../../src/services/widget.service';
 
@@ -30,4 +31,9 @@ export const unusedPublicWidgets: PublicWidgetRepository = {
 
 export const unusedSubmissions: SubmissionService = {
   submit: () => Promise.reject(new Error('submissions not expected in this test')),
+};
+
+export const unusedDashboard: DashboardService = {
+  listSubmissions: () => Promise.reject(new Error('dashboard not expected in this test')),
+  stats: () => Promise.reject(new Error('dashboard not expected in this test')),
 };

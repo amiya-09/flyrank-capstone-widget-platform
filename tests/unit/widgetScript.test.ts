@@ -11,7 +11,7 @@ import {
   WIDGET_SOURCE_PATH,
   type WidgetBundle,
 } from '../../src/delivery/widgetBundle';
-import { unusedAuth, unusedPublicWidgets, unusedSubmissions, unusedWidgets } from '../helpers/fakes';
+import { unusedAuth, unusedDashboard, unusedPublicWidgets, unusedSubmissions, unusedWidgets } from '../helpers/fakes';
 
 const releaseA = createWidgetBundle('console.log("widget release A");');
 const releaseB = createWidgetBundle('console.log("widget release B");');
@@ -23,6 +23,7 @@ function appWith(bundle: WidgetBundle) {
     widgets: unusedWidgets,
     publicWidgets: unusedPublicWidgets,
     submissions: unusedSubmissions,
+    dashboard: unusedDashboard,
     widgetBundle: bundle,
   });
 }

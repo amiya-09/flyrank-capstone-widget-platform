@@ -196,6 +196,7 @@ Say: "Submissions, stats and locations, for this owner only. My application safe
 
 ## If something goes wrong on the day
 
+- **`port is already allocated` for 5432 when starting.** Another Postgres (another project's) is using that port. Set `POSTGRES_HOST_PORT=5434` in `.env` and run `docker compose up -d` again. No need to stop the other one.
 - **No location in step 3.** `GEO_DEMO_PUBLIC_IP` isn't set, or the laptop is offline. The submission is still stored (that's the point), so carry on and say so.
 - **The bakery page shows nothing.** Check the URL has the new widget id, and the widget has `allowedOrigins: ["http://localhost:4000"]`. The browser console has one warning that says why.
 - **Every submission says "Too many tries".** The step 4 burst blocked your IP. Wait a minute, or restart the API (`docker compose up -d api`), which clears the in-memory counters.

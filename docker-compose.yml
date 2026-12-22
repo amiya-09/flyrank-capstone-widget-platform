@@ -6,7 +6,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-widget_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-widget_platform}
     ports:
-      - "5432:5432"
+      # The port on your machine (left) can be changed in .env if 5432 is already taken,
+      # for example by another project's Postgres. The API reaches the database inside
+      # Docker (db:5432), so it works whatever this is.
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:

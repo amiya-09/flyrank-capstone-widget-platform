@@ -335,3 +335,11 @@ One thing the rehearsal showed that I didn't expect: in step 6, nine emails fail
 **Honest gap.** I couldn't run the Docker-only lines here (`docker compose up -d api` and `docker compose exec customer-site ...`). I'll do one full run-through with Docker on my laptop, with the real providers, before the demo.
 
 **Where AI helped:** writing the switches, their 10 tests, DEMO.md and the rehearsal script, and running the rehearsals. I chose the setting-plus-restart approach and read every step of the script against the brief.
+
+## After piece 11: the first real Docker run on my laptop
+
+The first `docker compose up --build` on my own laptop built fine, then stopped with `Bind for 0.0.0.0:5432 failed: port is already allocated`. Another project of mine already runs a Postgres container on 5432, and I can't stop it. Our compose file had the port fixed at `5432:5432`, so the database couldn't start, and the API never started either.
+
+The API doesn't even use that port. It reaches the database inside Docker at `db:5432`. The host port is only for me, when I run `npm run dev` or the tests against the Docker database. So I made it a setting: `POSTGRES_HOST_PORT` in `.env`, with 5432 as the default. On my laptop I set it to 5434. An evaluator whose machine already runs Postgres can do the same, and the README and DEMO.md now say so next to the error message.
+
+This is exactly the kind of thing only a run on a different machine finds. The build machine had nothing else on 5432.

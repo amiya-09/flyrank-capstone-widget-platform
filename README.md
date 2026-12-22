@@ -85,6 +85,8 @@ cp .env.example .env          # then set your own JWT_SECRET (the file says how)
 docker compose up --build     # Postgres + API on :3000 + demo customer website on :4000
 ```
 
+If Docker says `Bind for 0.0.0.0:5432 failed: port is already allocated`, another Postgres is already using port 5432 on your machine. You don't have to stop it: set `POSTGRES_HOST_PORT=5434` (any free port) in `.env` and run `docker compose up -d` again. The API talks to its database inside Docker, so nothing else changes. For `npm run dev` and `npm test`, use the same port in `DATABASE_URL` and `TEST_DATABASE_URL`.
+
 In a second terminal:
 
 ```bash

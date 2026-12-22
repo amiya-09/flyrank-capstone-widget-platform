@@ -343,3 +343,9 @@ The first `docker compose up --build` on my own laptop built fine, then stopped 
 The API doesn't even use that port. It reaches the database inside Docker at `db:5432`. The host port is only for me, when I run `npm run dev` or the tests against the Docker database. So I made it a setting: `POSTGRES_HOST_PORT` in `.env`, with 5432 as the default. On my laptop I set it to 5434. An evaluator whose machine already runs Postgres can do the same, and the README and DEMO.md now say so next to the error message.
 
 This is exactly the kind of thing only a run on a different machine finds. The build machine had nothing else on 5432.
+
+The rest of that first laptop run found three more snags, all in my instructions rather than the app:
+
+- Port 4000 was taken by an old `npm run dev` of mine. I stopped it.
+- The API refused to start with `GEO_DEMO_PUBLIC_IP: Must be a public IP address`. I had copied the `%` that zsh prints after `curl -s https://ifconfig.me`, because that command ends without a line break. The startup check caught it, which is exactly what it's for. DEMO.md now uses `curl -s -4 https://ifconfig.me; echo`.
+- The Mac's shell, zsh, doesn't accept `#` comments typed at the prompt. The `j` helper line in DEMO.md had one at the end and gave `parse error near '#'`. I checked this in a real zsh. The setup block now starts with `setopt interactivecomments` (only in zsh), and every command block in DEMO.md passes a syntax check in both zsh and bash.

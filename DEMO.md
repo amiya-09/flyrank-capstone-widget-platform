@@ -2,7 +2,7 @@
 
 This is the flow from the brief (§ 13), with the exact commands, what you should see, and what to say. The brief's six acceptance probes are all part of it; the table at the end shows where each one happens.
 
-Rehearse it twice before the real thing. I rehearsed every step twice without Docker (the same commands, with the API restarted by hand instead of `docker compose up -d api`, and local stand-ins for the two geo services). The Docker-only lines couldn't run on the build machine, so do one full Docker run-through on the laptop before the demo.
+Rehearse it twice before the real thing. I rehearsed every step twice without Docker (the same commands, with the API restarted by hand instead of `docker compose up -d api`, and local stand-ins for the two geo services). The Docker-only lines couldn't run on the build machine, so I then did one full Docker run-through on my laptop with the real geo providers (transcript in [EVIDENCE.md](EVIDENCE.md)). If you change machines, do one again: that first laptop run found four setup snags, all now fixed in the script or covered under "If something goes wrong on the day".
 
 ## Before the demo (10 minutes, once)
 

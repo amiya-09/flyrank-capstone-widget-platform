@@ -9,7 +9,7 @@ Rehearse it twice before the real thing. I rehearsed every step twice without Do
 1. **Find your public IP** and put it in `.env`. On a laptop every visitor IP is local (`127.0.0.1`, or Docker's `172.x`), and local IPs are never sent to the geo providers. With this set, local visitors are looked up as your public IP. The real visitor IP is still the one stored and rate-limited.
 
    ```bash
-   curl -s https://ifconfig.me        # e.g. 49.36.12.34
+   curl -s -4 https://ifconfig.me; echo    # e.g. 49.36.12.34 (copy only the digits and dots, not a trailing %)
    # in .env:
    GEO_DEMO_PUBLIC_IP=49.36.12.34
    GEO_PROVIDERS_DOWN=
@@ -25,12 +25,13 @@ Rehearse it twice before the real thing. I rehearsed every step twice without Do
 
 3. **Open two terminals.**
    - Terminal 1, the API log: `docker compose logs -f api`. A restart (steps 5 and 6) can end the stream; if it stops, run the same command again.
-   - Terminal 2, the commands below. Paste this first:
+   - Terminal 2, the commands below. Paste this first. The first line lets the Mac's shell (zsh) accept the `#` comments in later steps. These settings last only for that terminal window; paste them again in a new one.
 
    ```bash
+   [ -n "$ZSH_VERSION" ] && setopt interactivecomments
    API=http://localhost:3000
    SITE=http://localhost:4000
-   j() { node -pe "const d=JSON.parse(require('fs').readFileSync(0)); JSON.stringify($1, null, 2)"; }   # j 'd.some.field'
+   j() { node -pe "const d=JSON.parse(require('fs').readFileSync(0)); JSON.stringify($1, null, 2)"; }
    TOKEN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
      -d '{"email":"demo@sweetcrumbs.test","password":"sweetcrumbs-demo-1"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
    AUTH="Authorization: Bearer $TOKEN"
@@ -196,6 +197,8 @@ Say: "Submissions, stats and locations, for this owner only. My application safe
 
 ## If something goes wrong on the day
 
+- **`GEO_DEMO_PUBLIC_IP: Must be a public IP address` in `docker compose logs api`.** The value in `.env` has something extra, usually the `%` zsh prints after `curl -s https://ifconfig.me`. Keep only digits and dots, then `docker compose up -d`.
+- **`address already in use` for port 4000.** Something else on the Mac is using it, often an old `npm run dev`. Find it with `lsof -nP -iTCP:4000 -sTCP:LISTEN`, stop it if you don't need it (`kill <PID>`), then `docker compose up -d`.
 - **`port is already allocated` for 5432 when starting.** Another Postgres (another project's) is using that port. Set `POSTGRES_HOST_PORT=5434` in `.env` and run `docker compose up -d` again. No need to stop the other one.
 - **No location in step 3.** `GEO_DEMO_PUBLIC_IP` isn't set, or the laptop is offline. The submission is still stored (that's the point), so carry on and say so.
 - **The bakery page shows nothing.** Check the URL has the new widget id, and the widget has `allowedOrigins: ["http://localhost:4000"]`. The browser console has one warning that says why.

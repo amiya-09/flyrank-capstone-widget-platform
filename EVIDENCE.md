@@ -662,7 +662,7 @@ One pasted proof per Definition-of-Done box (brief § 6): a test name and its ou
     ✓ never touches another owner's data
   ```
 
-  Not proven here: `docker compose up --build` itself. This machine has no Docker daemon, so the compose file was only checked with `docker compose config` (valid). The steps it runs (migrate, `node dist/server.js`, `node dist/seed/run.js`) were each run directly above.
+  `docker compose up --build` itself couldn't run on the build machine (no Docker daemon), so the compose file was only checked there with `docker compose config` (valid), and the steps it runs (migrate, `node dist/server.js`, `node dist/seed/run.js`) were each run directly above. It has since run for real on my laptop: see "Full run-through with Docker on my laptop" at the end of this file.
 
 ## Acceptance probes (brief § 12), rehearsed
 
@@ -734,4 +734,38 @@ geo settings
 ```
 
 Full suite after this piece: `Test Suites: 16 passed, 16 total` / `Tests: 272 passed, 272 total`.
+
+## Full run-through with Docker on my laptop
+
+The rehearsal above ran without Docker. This is the real thing: a fresh clone on my MacBook, `docker compose up --build -d`, the seed run with `docker compose exec api node dist/seed/run.js`, then every step of [DEMO.md](DEMO.md), 1 to 7, with the real ip-api.com and ipapi.co. The run first hit four snags on the laptop (port 5432 and port 4000 already in use, a stray `%` in `GEO_DEMO_PUBLIC_IP`, and zsh refusing `#` comments). The fixes are in the BUILDLOG. After them, every step gave the answer DEMO.md promises. This is step 7, the closing dashboard call:
+
+```
+$ curl -s "$API/dashboard/stats?days=7" -H "$AUTH" | j '{totals: d.totals, countries: d.countries, emails: d.emails}'
+{
+  "totals": {
+    "allTime": 22,
+    "inPeriod": 22
+  },
+  "countries": [
+    { "country": "India", "count": 15 },
+    { "country": null, "count": 3 },
+    { "country": "Germany", "count": 2 },
+    { "country": "United Kingdom", "count": 1 },
+    { "country": "United States", "count": 1 }
+  ],
+  "emails": {
+    "pending": 0,
+    "sent": 20,
+    "failed": 2,
+    "skipped": 0
+  }
+}
+```
+
+How it adds up:
+
+- The seed makes 12 submissions: 5 India, 2 Germany, 1 United Kingdom, 1 United States and 3 with no location, with 10 emails sent and 2 failed.
+- My run added the other 10. All 10 got a real location (India, from `GEO_DEMO_PUBLIC_IP`), and none has a null country, because I skipped the optional "both providers down" part of step 5.
+- All 10 of my emails ended up `sent`, including the one from step 6, where `EMAIL_MODE=fail` made the first try fail. Step 7 restarts the API with every switch off, and the job's next retry went through. Nothing was lost.
+- The 2 failed emails are the seed's own.
 

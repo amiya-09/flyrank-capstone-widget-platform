@@ -304,7 +304,7 @@ One small catch: without help, both widgets get the exact same `createdAt` (I ch
 
 **Following my own README.** I cloned the repo into an empty folder, used an empty database, and did exactly what the README says. It found one real bug. `npm run customer-site` ignored `.env`, while the README said it used it. The demo site is plain Node with no dependencies, so nothing loaded the file, and it started on port 4000 pointing at the wrong API. I fixed it with Node's built-in `process.loadEnvFile`. Variables that are already set (like the ones docker compose passes) still win over the file. After that, every step of the tour gave the answer the README promised: a 201 from the bakery page, the dashboard numbers, then a 400, a 413, a 429, a 401 and a 404.
 
-**Honest gap.** This machine has no Docker daemon, so I couldn't run `docker compose up` itself. I checked the compose file with `docker compose config` and ran each step the container runs (migrate, the built server, the built seed) by hand. Before submitting, I will run `docker compose up --build` once on my own laptop.
+**Honest gap.** This machine has no Docker daemon, so I couldn't run `docker compose up` itself. I checked the compose file with `docker compose config` and ran each step the container runs (migrate, the built server, the built seed) by hand. Before submitting, I will run `docker compose up --build` once on my own laptop. (Done later, see "After piece 11".)
 
 **Where AI helped:** writing the seed, its tests and the README diagram, and running the fresh-clone check. I picked the demo data and asked for the fresh-clone run. That run is what caught the `.env` bug.
 
@@ -332,7 +332,7 @@ The other four runs gave the same results every time: 201 and a location, then 4
 
 One thing the rehearsal showed that I didn't expect: in step 6, nine emails failed, not one. The script restarts the API faster than the worker's 2-second poll, so the emails from the step 4 burst were still waiting, and they all hit the failing sender. Nothing was lost. Those jobs stay in the table across restarts and retry later, which is the point of keeping them in Postgres. At a human pace, they're sent long before step 6.
 
-**Honest gap.** I couldn't run the Docker-only lines here (`docker compose up -d api` and `docker compose exec customer-site ...`). I'll do one full run-through with Docker on my laptop, with the real providers, before the demo.
+**Honest gap.** I couldn't run the Docker-only lines here (`docker compose up -d api` and `docker compose exec customer-site ...`). I'll do one full run-through with Docker on my laptop, with the real providers, before the demo. (Done, see "After piece 11".)
 
 **Where AI helped:** writing the switches, their 10 tests, DEMO.md and the rehearsal script, and running the rehearsals. I chose the setting-plus-restart approach and read every step of the script against the brief.
 
@@ -349,3 +349,5 @@ The rest of that first laptop run found three more snags, all in my instructions
 - Port 4000 was taken by an old `npm run dev` of mine. I stopped it.
 - The API refused to start with `GEO_DEMO_PUBLIC_IP: Must be a public IP address`. I had copied the `%` that zsh prints after `curl -s https://ifconfig.me`, because that command ends without a line break. The startup check caught it, which is exactly what it's for. DEMO.md now uses `curl -s -4 https://ifconfig.me; echo`.
 - The Mac's shell, zsh, doesn't accept `#` comments typed at the prompt. The `j` helper line in DEMO.md had one at the end and gave `parse error near '#'`. I checked this in a real zsh. The setup block now starts with `setopt interactivecomments` (only in zsh), and every command block in DEMO.md passes a syntax check in both zsh and bash.
+
+With those fixed, I ran DEMO.md from step 1 to step 7 with Docker and the real geo providers, and every step gave the answer the script promises. The closing dashboard showed 22 submissions: the seed's 12 plus my 10, all 10 of mine with a real location. One thing I liked seeing: the email from step 6, where I had switched email to fail, didn't stay failed. Step 7 turns every switch off, and the job's next retry sent it. That's the reason the email is a job in the database and not a fire-and-forget call. The transcript is in EVIDENCE.md. This closes the two "honest gaps" I left in pieces 10 and 11.
